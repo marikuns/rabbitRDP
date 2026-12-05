@@ -1,0 +1,12 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RabbitRDP.Avalonia.MainWindow"
+        Title="RabbitRDP"
+        Width="900" Height="600"
+        Background="#141418">
+  <TextBlock Text="RabbitRDP — Avalonia"
+             Foreground="#E8E8EC"
+             FontSize="20"
+             HorizontalAlignment="Center"
+             VerticalAlignment="Center" />
+</Window>
