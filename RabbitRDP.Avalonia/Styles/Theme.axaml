@@ -424,6 +424,9 @@
   </Styles.Resources>
 
   <!-- ================= typography ================= -->
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="Segoe UI Variable, Segoe UI, $Default" />
+  </Style>
   <Style Selector="TextBlock.h1">
     <Setter Property="Foreground" Value="{StaticResource Text}" />
     <Setter Property="FontSize" Value="20" />
