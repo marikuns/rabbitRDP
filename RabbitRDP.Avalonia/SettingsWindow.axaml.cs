@@ -453,7 +453,9 @@ public sealed partial class SettingsWindow : Window
             Content = "Палитра…",
             Theme = GetTheme("SecondaryButton"),
             Width = 110,
-            Height = 26,
+            Height = 30,
+            Padding = new Thickness(10, 0),
+            VerticalContentAlignment = VerticalAlignment.Center,
         };
         pick.Click += async (_, _) =>
         {
