@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -24,7 +25,8 @@ public partial class App : Application
             // quitting. When the platform has no tray, closing still exits.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            var window = new MainWindow();
+            var controller = new AppController(ConfigPath());
+            var window = new ConnectionsWindow(controller);
             desktop.MainWindow = window;
 
             _tray = new TrayService(window, () => desktop.Shutdown(),
@@ -40,6 +42,25 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static string ConfigPath()
+    {
+        var configPath = Path.Combine(AppContext.BaseDirectory, "config.json");
+        var examplePath = Path.Combine(AppContext.BaseDirectory, "config.example.json");
+        if (!File.Exists(configPath) && File.Exists(examplePath))
+        {
+            try
+            {
+                File.Copy(examplePath, configPath);
+            }
+            catch
+            {
+                // ignore: the manager starts with an empty list
+            }
+        }
+
+        return configPath;
     }
 
     private static void InitializeLicense()
