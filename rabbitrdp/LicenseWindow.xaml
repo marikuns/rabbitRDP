@@ -1,0 +1,85 @@
+<Window x:ClassModifier="internal" x:Class="RabbitRDP.LicenseWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:RabbitRDP"
+        Width="620" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Border Style="{StaticResource WindowFrame}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <local:ChromeHeader x:Name="Header" Title="Лицензия" />
+
+            <StackPanel Grid.Row="1" Margin="22,4,22,18">
+                <Image Source="Assets/logo-mark.png" Width="64"
+                       HorizontalAlignment="Center" Margin="0,2,0,10"
+                       RenderOptions.BitmapScalingMode="HighQuality" ToolTip="RabbitRDP" />
+
+                <!-- current state -->
+                <Border Background="{StaticResource Surface}" CornerRadius="9"
+                        BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                        Padding="14,12" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="StateText" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{StaticResource Text}" Text="RabbitRDP Free" />
+                        <TextBlock x:Name="StateSummaryText" Margin="0,4,0,0" FontSize="12"
+                                   Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="DetailsText" Margin="0,7,0,0" FontSize="11.5"
+                                   Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <!-- key -->
+                <TextBlock Text="Ключ Pro или VIP" Foreground="{StaticResource Muted}"
+                           FontSize="11.5" Margin="2,0,0,4" />
+                <TextBox x:Name="KeyBox" Style="{StaticResource DarkTextBox}"
+                         FontFamily="Consolas" FontSize="12" Margin="0,0,0,10"
+                         TextWrapping="Wrap" AcceptsReturn="True" MinHeight="54" MaxHeight="96"
+                         VerticalScrollBarVisibility="Auto" />
+
+                <WrapPanel>
+                    <Button x:Name="ApplyButton" Content="Применить"
+                            Style="{StaticResource PrimaryButton}" Width="130"
+                            Click="Apply_Click" />
+                    <Button x:Name="ClearButton" Content="Удалить ключ"
+                            Style="{StaticResource GhostButton}" Width="130" Margin="8,0,0,0"
+                            Click="Clear_Click" Visibility="Collapsed" />
+                </WrapPanel>
+
+                <TextBlock x:Name="StatusText" Margin="2,10,0,0" FontSize="11.5"
+                           Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+
+                <!-- donation tiers -->
+                <Border Background="{StaticResource Surface}" CornerRadius="9"
+                        BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                        Padding="14,12" Margin="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Поддержать проект" FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource Text}" />
+                        <TextBlock Margin="0,4,0,0" FontSize="11.5"
+                                   Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                                   Text="Free полностью бесплатен. Pro и VIP — единоразовые донаты; ключ приходит после оплаты и работает офлайн без привязки к ПК." />
+                        <TextBlock Margin="0,8,0,0" FontSize="11.5"
+                                   Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                                   Text="Pro — 500 ₽ ($6 / €5): бейдж, тема и рамка. VIP — 1500 ₽ ($17 / €15): бейдж VIP, ранние сборки и приоритетная поддержка." />
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button x:Name="BuyProButton" Content="Купить Pro"
+                                    Style="{StaticResource PrimaryButton}" Click="BuyPro_Click" />
+                            <Button x:Name="BuyVipButton" Content="Купить VIP"
+                                    Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                    Click="BuyVip_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Button x:Name="CloseButton" Content="Закрыть" HorizontalAlignment="Right"
+                        Style="{StaticResource GhostButton}" Margin="0,14,0,0"
+                        Click="Close_Click" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

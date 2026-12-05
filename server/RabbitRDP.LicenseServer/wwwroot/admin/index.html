@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RabbitRDP · Донаты</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+    <div id="login" class="login">
+        <form id="login-form" class="login-card" autocomplete="off">
+            <div class="brand-mark">RR</div>
+            <h1>RabbitRDP</h1>
+            <p class="muted">Панель выпуска ключей Pro/VIP</p>
+            <label for="token">Токен администратора</label>
+            <input id="token" type="password" placeholder="SUPERRDP_ADMIN_TOKEN"
+                   autocomplete="current-password" required />
+            <button type="submit" class="primary">Войти</button>
+            <p id="login-error" class="error hidden"></p>
+            <p class="hint">Токен хранится только в этой вкладке (sessionStorage).</p>
+        </form>
+    </div>
+
+    <div id="app" class="hidden">
+        <header class="topbar">
+            <div class="brand">
+                <span class="brand-mark small">RR</span>
+                <span>RabbitRDP · Донаты</span>
+            </div>
+            <div class="topbar-right">
+                <span id="server-status" class="pill muted">проверка…</span>
+                <button id="refresh" class="ghost" title="Обновить">Обновить</button>
+                <button id="logout" class="ghost">Выйти</button>
+            </div>
+        </header>
+
+        <main class="content">
+            <section class="stats" id="stats">
+                <article class="stat"><span class="stat-label">Всего донатов</span><strong id="stat-total">—</strong></article>
+                <article class="stat"><span class="stat-label">Pro</span><strong id="stat-pro" class="ok">—</strong></article>
+                <article class="stat"><span class="stat-label">VIP</span><strong id="stat-vip" class="warn">—</strong></article>
+                <article class="stat"><span class="stat-label">Сумма, ₽</span><strong id="stat-amount">—</strong></article>
+            </section>
+
+            <section class="panel">
+                <div class="toolbar">
+                    <input id="search" type="search" placeholder="Поиск по ID или email…" />
+                    <select id="edition-filter">
+                        <option value="">Все редакции</option>
+                        <option value="pro">Pro</option>
+                        <option value="vip">VIP</option>
+                    </select>
+                    <button id="issue-open" class="primary">Выпустить ключ</button>
+                </div>
+
+                <div class="table-wrap">
+                    <table class="grid">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Email</th>
+                                <th>Редакция</th>
+                                <th>Сумма</th>
+                                <th>Источник</th>
+                                <th>Выдан</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="donations"></tbody>
+                    </table>
+                    <p id="empty" class="empty hidden">Донатов пока нет.</p>
+                </div>
+
+                <div class="pager">
+                    <span id="page-info" class="muted"></span>
+                    <div>
+                        <button id="prev" class="ghost">← Назад</button>
+                        <button id="next" class="ghost">Вперёд →</button>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Issue key -->
+    <div id="issue-modal" class="modal hidden">
+        <div class="modal-card">
+            <header class="modal-head">
+                <h2>Выпуск ключа</h2>
+                <button class="icon" data-close="issue-modal">✕</button>
+            </header>
+            <form id="issue-form" class="form">
+                <label>Email покупателя
+                    <input id="issue-email" type="email" placeholder="buyer@example.com" required />
+                </label>
+                <div class="row">
+                    <label>Редакция
+                        <select id="issue-edition">
+                            <option value="pro">Pro — 500 ₽</option>
+                            <option value="vip">VIP — 1500 ₽</option>
+                        </select>
+                    </label>
+                    <label>Сумма, ₽ (необязательно)
+                        <input id="issue-amount" type="number" min="0" placeholder="по тарифу" />
+                    </label>
+                </div>
+                <p id="issue-error" class="error hidden"></p>
+                <footer class="modal-actions">
+                    <button type="button" class="ghost" data-close="issue-modal">Отмена</button>
+                    <button type="submit" class="primary">Выпустить</button>
+                </footer>
+            </form>
+        </div>
+    </div>
+
+    <!-- Issued key -->
+    <div id="key-modal" class="modal hidden">
+        <div class="modal-card narrow">
+            <header class="modal-head">
+                <h2>Ключ выпущен</h2>
+                <button class="icon" data-close="key-modal">✕</button>
+            </header>
+            <p class="muted">Передайте ключ покупателю. Он работает офлайн и не привязан к ПК.</p>
+            <div class="key-row">
+                <code id="issued-key"></code>
+                <button id="copy-key" class="ghost">Копировать</button>
+            </div>
+            <footer class="modal-actions">
+                <button class="primary" data-close="key-modal">Готово</button>
+            </footer>
+        </div>
+    </div>
+
+    <!-- Donation details -->
+    <div id="detail-modal" class="modal hidden">
+        <div class="modal-card wide">
+            <header class="modal-head">
+                <h2>Донат <span id="detail-id" class="mono muted"></span></h2>
+                <button class="icon" data-close="detail-modal">✕</button>
+            </header>
+            <div id="detail-body" class="detail"></div>
+            <footer class="modal-actions">
+                <button class="primary" data-close="detail-modal">Закрыть</button>
+            </footer>
+        </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>

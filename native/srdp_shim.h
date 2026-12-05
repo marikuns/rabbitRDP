@@ -1,0 +1,125 @@
+/* superrdp_shim - thin C wrapper around the FreeRDP 3 client core. */
+#ifndef SRDP_SHIM_H
+#define SRDP_SHIM_H
+
+#include <stdint.h>
+
+#ifdef SRDP_EXPORTS
+#define SRDP_API __declspec(dllexport)
+#else
+#define SRDP_API __declspec(dllimport)
+#endif
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+	enum
+	{
+		SRDP_OK = 0,
+		SRDP_ERR_BUSY = -1,
+		SRDP_ERR_PARAM = -2,
+		SRDP_ERR_ALLOC = -3
+	};
+
+	enum
+	{
+		SRDP_STATE_DISCONNECTED = 0,
+		SRDP_STATE_CONNECTING = 1,
+		SRDP_STATE_CONNECTED = 2,
+		SRDP_STATE_ERROR = 3
+	};
+
+	/* callbacks */
+	typedef void (*srdp_frame_cb)(void* user, const uint8_t* buffer, int32_t stride, int32_t x,
+	                              int32_t y, int32_t w, int32_t h);
+	typedef void (*srdp_size_cb)(void* user, int32_t width, int32_t height);
+	typedef void (*srdp_state_cb)(void* user, int32_t state, const char* info);
+	/* log level matches WinPR WLOG_*: 0 trace, 1 debug, 2 info, 3 warn, 4 error, 5 fatal */
+	typedef void (*srdp_log_cb)(void* user, int32_t level, const char* message);
+
+	/* Remote pointer/cursor updates. kind: 0 = hidden, 1 = default arrow, 2 = bitmap.
+	 * For kind 2, bgra points at width*height BGRA32 pixels (top-down, alpha
+	 * included) and is only valid for the duration of the callback. */
+	typedef void (*srdp_cursor_cb)(void* user, int32_t kind, int32_t width, int32_t height,
+	                               int32_t hot_x, int32_t hot_y, const uint8_t* bgra);
+
+	/* Server certificate changed since the last connection.
+	 * Return 0 to reject the connection, 1 to accept and remember the new
+	 * certificate, 2 to accept it for this session only. */
+	typedef int32_t (*srdp_cert_cb)(void* user, const char* host, int32_t port,
+	                                const char* subject, const char* issuer,
+	                                const char* fingerprint, const char* old_subject,
+	                                const char* old_issuer, const char* old_fingerprint);
+
+	/* monitors: monitor_count * 6 int32: x, y, width, height, isPrimary, origScreen */
+	typedef struct
+	{
+		const char* host;
+		int32_t port;
+		const char* username;
+		const char* password;
+		const char* domain;
+		int32_t monitor_count;
+		const int32_t* monitors;
+		int32_t log_level; /* 0..5, default info(2) */
+		int32_t enable_audio;     /* 0 default: audio channels often break some servers */
+		int32_t enable_microphone; /* 0 default: audin capture, server policy dependent */
+		int32_t enable_clipboard; /* 1 default */
+		int32_t enable_udp;       /* 1 default: RDP-UDP multitransport when server supports it */
+		int32_t frame_ack;        /* 0..N, default 2 (FreeRDP default); 0 disables pacing */
+		int32_t enable_gfx;       /* 1 default: GFX pipeline + H.264/AVC444 like mstsc */
+		void* user;
+		/* called on the RDP thread with a dirty rect of the BGRA framebuffer */
+		srdp_frame_cb on_frame;
+		/* called when the desktop size is (re)established */
+		srdp_size_cb on_size;
+		/* state changes: SRDP_STATE_* */
+		srdp_state_cb on_state;
+		/* log lines (FreeRDP + shim) */
+		srdp_log_cb on_log;
+		/* remote pointer shape/visibility changes (optional, may be NULL) */
+		srdp_cursor_cb on_cursor;
+		/* quality profile. color_depth == 0 means "legacy defaults" (old callers). */
+		int32_t color_depth;          /* 16 or 32 (default 32) */
+		int32_t gfx_mode;             /* 0 off, 1 progressive, 2 avc420, 3 avc444 */
+		int32_t disable_wallpaper;
+		int32_t disable_full_window_drag;
+		int32_t disable_menu_anims;
+		int32_t disable_themes;
+		int32_t allow_font_smoothing;      /* 1 default */
+		int32_t allow_desktop_composition; /* 1 default */
+		int32_t connection_type;      /* 0 = FreeRDP default, else CONNECTION_TYPE_* */
+		int32_t network_auto_detect;  /* 0/1 */
+		/* optional: asked on the RDP thread when the server certificate changed;
+		 * NULL keeps the legacy behaviour (accept automatically) */
+		srdp_cert_cb on_certificate_changed;
+	} srdp_config;
+
+	/* Start (only one session per process). Returns SRDP_OK or negative error. */
+	SRDP_API int srdp_start(const srdp_config* cfg);
+
+	/* Stop the session, join the thread. Safe to call when not running. */
+	SRDP_API void srdp_stop(void);
+
+	/* Soft reconnect: keeps the existing context/auto-reconnect cookie so the
+	 * server preserves the display topology and window positions. Returns
+	 * SRDP_OK if the request was accepted; SRDP_ERR_BUSY while another
+	 * connect/reconnect is in progress. */
+	SRDP_API int srdp_reconnect(void);
+
+	/* Input. flags are RDP PTR_FLAGS_* / KBD_FLAGS_*, see <freerdp/constants.h>. */
+	SRDP_API void srdp_mouse(uint16_t flags, uint16_t x, uint16_t y);
+	SRDP_API void srdp_keyboard(uint16_t flags, uint16_t code);
+
+	SRDP_API int32_t srdp_state(void);
+
+	/* request a raw BGRA framebuffer dump (written on the next frame) */
+	SRDP_API void srdp_request_dump(const char* path);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SRDP_SHIM_H */

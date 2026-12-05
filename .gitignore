@@ -1,0 +1,49 @@
+# build outputs
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+native/out/
+
+# third-party sources/binaries are fetched, not tracked
+native/third_party/freerdp/
+native/third_party/openssl/
+native/third_party/zlib/
+native/third_party/ffmpeg/
+
+*.obj
+*.log
+logs/
+
+# local configs and secrets (may contain real credentials)
+**/config.json
+!app/config.json
+.env
+.env.*
+!.env.example
+
+# IDE
+**/.idea/
+*.user
+
+# license server secrets and local database
+server/data/
+**/license-server.db*
+**/signing-key*.pem
+
+# generated reports
+deployment-report.html
+
+# local agent instructions (not published)
+AGENTS.md
+AGENTS.*.md
+**/AGENTS.md
+**/AGENTS.*.md
+/GENKEY.ps1
+
+# proprietary, outside the AGPL publication (see web2/LICENSE.md)
+web2/
+logos/
+
+# local OpenSpec workspace (not published)
+/openspec/

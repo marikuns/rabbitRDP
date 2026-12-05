@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>RabbitRDP</RootNamespace>
+    <AssemblyName>RabbitRDP</AssemblyName>
+    <AssemblyTitle>RabbitRDP</AssemblyTitle>
+    <Product>RabbitRDP</Product>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\favicon.png" />
+    <Resource Include="Assets\logo-mark.png" />
+    <Resource Include="Assets\logo-lockup.png" />
+    <None Include="app.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- native shim + RDP engine/openssl/zlib/ffmpeg dlls (built by native\*.ps1 into native\out) -->
+    <None Include="..\native\out\build\x64\Release\*.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\native\out\build\x64\Release\superrdp_shim.dll')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- never overwrite the user's config.json: ship a clean example -->
+    <None Include="config.example.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Licensing\RabbitRDP.Licensing\RabbitRDP.Licensing.csproj" />
+  </ItemGroup>
+
+</Project>

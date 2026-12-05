@@ -1,0 +1,1428 @@
+﻿/*
+ * superrdp_shim - thin C wrapper around FreeRDP 3 client core.
+ *
+ * Provides a minimal API: start a session with a virtual monitor layout,
+ * receive composited frame updates (BGRA buffer + dirty rect) and send
+ * mouse/keyboard input back. The desktop framebuffer lives inside FreeRDP's
+ * GDI (software rasterizer), we only expose it.
+ */
+#include "srdp_shim.h"
+
+/* order matters: winsock2.h pulls shellapi.h whose NIIF_* macros clash with
+ * the rail.h enums, so include rail.h first (it includes shellapi itself at the end) */
+#include <stdint.h>
+#include <winpr/wtypes.h>
+#include <freerdp/rail.h>
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+
+#include <freerdp/freerdp.h>
+#include <freerdp/client.h>
+#include <freerdp/gdi/gdi.h>
+#include <freerdp/graphics.h>
+#include <freerdp/pointer.h>
+#include <freerdp/codec/color.h>
+#include <freerdp/error.h>
+#include <freerdp/constants.h>
+#include <freerdp/channels/channels.h>
+#include <freerdp/event.h>
+#include <winpr/crt.h>
+#include <winpr/synch.h>
+#include <winpr/thread.h>
+#include <winpr/wlog.h>
+
+#include <bcrypt.h>
+#include <ctype.h>
+#include <time.h>
+#include <wchar.h>
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ------------------------------------------------------------------ */
+/* session state                                                       */
+/* ------------------------------------------------------------------ */
+
+typedef struct
+{
+	rdpClientContext common; /* must be first: 3.34 client API requires it */
+} srdpContext;
+
+static HANDLE g_thread = NULL;
+static CRITICAL_SECTION g_lock;
+static volatile LONG g_initialized = 0;
+static volatile LONG g_connected = 0; /* 1 only while a session is usable */
+
+/* config copy (owned) */
+static char* g_host = NULL;
+static char* g_username = NULL;
+static char* g_password = NULL;
+static char* g_domain = NULL;
+static rdpMonitor* g_monitors = NULL;
+static UINT32 g_monitor_count = 0;
+static UINT16 g_port = 3389;
+static int32_t g_enable_audio = 0;
+static int32_t g_enable_microphone = 0;
+static int32_t g_enable_clipboard = 1;
+static int32_t g_enable_udp = 0;
+static int32_t g_frame_ack = 2;
+static int32_t g_enable_gfx = 1;
+static int32_t g_color_depth = 32;
+static int32_t g_gfx_mode = 3;
+static int32_t g_disable_wallpaper = 0;
+static int32_t g_disable_full_window_drag = 0;
+static int32_t g_disable_menu_anims = 0;
+static int32_t g_disable_themes = 0;
+static int32_t g_allow_font_smoothing = 1;
+static int32_t g_allow_desktop_composition = 1;
+static int32_t g_connection_type = 0;
+static int32_t g_network_auto_detect = 0;
+/* server Error Info code captured before freerdp_disconnect() resets rdp->errorInfo */
+static UINT32 g_last_error_info = 0;
+
+/* callbacks */
+static void* g_user = NULL;
+static srdp_frame_cb g_frame_cb = NULL;
+static srdp_size_cb g_size_cb = NULL;
+static srdp_state_cb g_state_cb = NULL;
+static srdp_log_cb g_log_cb = NULL;
+static srdp_cursor_cb g_cursor_cb = NULL;
+static srdp_cert_cb g_cert_cb = NULL;
+
+/* logging */
+static int32_t g_log_level = 2; /* info */
+static LONG g_logger_installed = 0;
+
+static void srdp_log(int32_t level, const char* fmt, ...)
+{
+	if (!g_log_cb || level < g_log_level || level > 5)
+		return;
+
+	char msg[1024];
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, args);
+	va_end(args);
+	g_log_cb(g_user, level, msg);
+}
+
+/* ------------------------------------------------------------------ */
+/* trusted certificate store                                           */
+/* ------------------------------------------------------------------ */
+
+/* FreeRDP has no setting for the certificate directory: it stores
+ * <ConfigPath>\certs\server\<host>_<port>.pem. We pick the root here:
+ *  - next to the exe when a "portable.flag" marker is present,
+ *  - otherwise in the per-user profile (%APPDATA%\RabbitRDP\server_certs),
+ *  - falling back to the profile when the chosen folder is not writable,
+ *  - leaving FreeRDP's own default when even that fails. */
+static char g_cert_store_root[MAX_PATH] = { 0 };
+static BOOL g_cert_store_ready = FALSE;
+
+static BOOL srdp_dir_exists(const char* path)
+{
+	const DWORD attr = GetFileAttributesA(path);
+	return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+}
+
+static BOOL srdp_ensure_dir(const char* path)
+{
+	char tmp[MAX_PATH];
+	if (srdp_dir_exists(path))
+		return TRUE;
+
+	strncpy(tmp, path, sizeof(tmp) - 1);
+	tmp[sizeof(tmp) - 1] = '\0';
+
+	for (char* p = tmp + 3; *p; p++) /* keep the "C:\" prefix */
+	{
+		if (*p != '\\')
+			continue;
+
+		*p = '\0';
+		if (!srdp_dir_exists(tmp) && !CreateDirectoryA(tmp, NULL) &&
+		    GetLastError() != ERROR_ALREADY_EXISTS)
+		{
+			*p = '\\';
+			return FALSE;
+		}
+		*p = '\\';
+	}
+
+	return CreateDirectoryA(path, NULL) || GetLastError() == ERROR_ALREADY_EXISTS ||
+	       srdp_dir_exists(path);
+}
+
+static BOOL srdp_dir_writable(const char* path)
+{
+	char probe[MAX_PATH];
+	if (!srdp_ensure_dir(path))
+		return FALSE;
+
+	snprintf(probe, sizeof(probe), "%s\\.write-test", path);
+	FILE* fp = fopen(probe, "w");
+	if (!fp)
+		return FALSE;
+	fclose(fp);
+	remove(probe);
+	return TRUE;
+}
+
+static BOOL srdp_has_pem(const char* dir)
+{
+	char pattern[MAX_PATH];
+	WIN32_FIND_DATAA data;
+	snprintf(pattern, sizeof(pattern), "%s\\*.pem", dir);
+
+	HANDLE find = FindFirstFileA(pattern, &data);
+	if (find == INVALID_HANDLE_VALUE)
+		return FALSE;
+
+	FindClose(find);
+	return TRUE;
+}
+
+static void srdp_copy_certs(const char* src_dir, const char* dst_dir)
+{
+	char pattern[MAX_PATH];
+	WIN32_FIND_DATAA data;
+	snprintf(pattern, sizeof(pattern), "%s\\*.pem", src_dir);
+
+	HANDLE find = FindFirstFileA(pattern, &data);
+	if (find == INVALID_HANDLE_VALUE)
+		return;
+
+	do
+	{
+		if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+			continue;
+
+		char src[MAX_PATH];
+		char dst[MAX_PATH];
+		snprintf(src, sizeof(src), "%s\\%s", src_dir, data.cFileName);
+		snprintf(dst, sizeof(dst), "%s\\%s", dst_dir, data.cFileName);
+		CopyFileA(src, dst, TRUE);
+	} while (FindNextFileA(find, &data));
+
+	FindClose(find);
+}
+
+/* One-time move of certificates trusted by earlier versions, which kept them in
+ * FreeRDP's own store. Without it every known server would look "changed". */
+static void srdp_migrate_legacy_certs(const char* root)
+{
+	char dest[MAX_PATH];
+	snprintf(dest, sizeof(dest), "%s\\certs\\server", root);
+	if (srdp_has_pem(dest))
+		return;
+
+	const char* appdata = getenv("APPDATA");
+	if (!appdata || !appdata[0])
+		return;
+
+	const char* legacy[] = { "freerdp", "FreeRDP" };
+	for (size_t i = 0; i < sizeof(legacy) / sizeof(legacy[0]); i++)
+	{
+		char src[MAX_PATH];
+		snprintf(src, sizeof(src), "%s\\%s\\server", appdata, legacy[i]);
+		if (!srdp_has_pem(src))
+			continue;
+		if (!srdp_ensure_dir(dest))
+			return;
+		srdp_copy_certs(src, dest);
+		srdp_log(2, "certificate store: copied trusted certificates from %s", src);
+	}
+}
+
+static void srdp_resolve_cert_store(void)
+{
+	char exe[MAX_PATH];
+	char portable[MAX_PATH];
+	char profile[MAX_PATH];
+	BOOL portable_ok = FALSE;
+	BOOL profile_ok = FALSE;
+
+	g_cert_store_root[0] = '\0';
+	g_cert_store_ready = FALSE;
+
+	const DWORD len = GetModuleFileNameA(NULL, exe, (DWORD)sizeof(exe));
+	if (len > 0 && len < sizeof(exe))
+	{
+		char* slash = strrchr(exe, '\\');
+		if (slash)
+			*slash = '\0';
+
+		char marker[MAX_PATH];
+		snprintf(marker, sizeof(marker), "%s\\portable.flag", exe);
+		if (GetFileAttributesA(marker) != INVALID_FILE_ATTRIBUTES)
+		{
+			snprintf(portable, sizeof(portable), "%s\\server_certs", exe);
+			portable_ok = srdp_dir_writable(portable);
+			if (!portable_ok)
+				srdp_log(3, "portable.flag found but %s is not writable; "
+				            "using the profile folder",
+				         portable);
+		}
+	}
+
+	const char* appdata = getenv("APPDATA");
+	if (!portable_ok && appdata && appdata[0])
+	{
+		snprintf(profile, sizeof(profile), "%s\\RabbitRDP\\server_certs", appdata);
+		profile_ok = srdp_dir_writable(profile);
+	}
+
+	if (portable_ok)
+	{
+		strncpy(g_cert_store_root, portable, sizeof(g_cert_store_root) - 1);
+		g_cert_store_ready = TRUE;
+	}
+	else if (profile_ok)
+	{
+		strncpy(g_cert_store_root, profile, sizeof(g_cert_store_root) - 1);
+		g_cert_store_ready = TRUE;
+	}
+	else
+	{
+		srdp_log(3, "no writable certificate store; using the FreeRDP default");
+		return;
+	}
+
+	srdp_migrate_legacy_certs(g_cert_store_root);
+	srdp_log(2, "certificate store: %s", g_cert_store_root);
+}
+
+/* WinPR log appender: forwards every FreeRDP log line to the managed side */
+static BOOL srdp_log_message(const wLogMessage* msg)
+{
+	if (!msg || !g_log_cb)
+		return TRUE;
+
+	char line[2048];
+	const char* prefix = msg->PrefixString ? msg->PrefixString : "";
+	const char* text = msg->TextString ? msg->TextString : "";
+	snprintf(line, sizeof(line), "%s%s", prefix, text);
+
+	size_t len = strlen(line);
+	while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+		line[--len] = '\0';
+
+	g_log_cb(g_user, (int32_t)msg->Level, line);
+	return TRUE;
+}
+
+static void srdp_logger_init(void)
+{
+	if (InterlockedCompareExchange(&g_logger_installed, 0, 0) == 1)
+		return;
+
+	wLog* root = WLog_GetRoot();
+	if (!root)
+		return;
+
+	WLog_SetLogLevel(root, (DWORD)g_log_level);
+
+	wLogCallbacks callbacks = { 0 };
+	callbacks.message = srdp_log_message;
+
+	WLog_SetLogAppenderType(root, WLOG_APPENDER_CALLBACK);
+	wLogAppender* appender = WLog_GetLogAppender(root);
+	if (appender)
+	{
+		WLog_ConfigureAppender(appender, "callbacks", &callbacks);
+		WLog_OpenAppender(root);
+	}
+	InterlockedExchange(&g_logger_installed, 1);
+}
+
+static freerdp* g_instance = NULL;
+static volatile LONG g_run = 0;
+static volatile LONG g_reconnect_requested = 0;
+
+/* original gdi hook saved so we can restore / chain if needed */
+static pEndPaint g_orig_end_paint = NULL;
+static pBeginPaint g_orig_begin_paint = NULL;
+
+/* raw framebuffer dump request (used for debugging) */
+static char g_dump_req_path[1024] = { 0 };
+static volatile LONG g_dump_req = 0;
+
+static void notify_state(int32_t state, const char* info)
+{
+	srdp_state_cb cb = g_state_cb;
+	void* user = g_user;
+	if (cb)
+		cb(user, state, info);
+
+	switch (state)
+	{
+		case SRDP_STATE_CONNECTING:
+			srdp_log(2, "connecting...");
+			break;
+		case SRDP_STATE_CONNECTED:
+			srdp_log(2, "connected");
+			break;
+		case SRDP_STATE_ERROR:
+			srdp_log(4, "connection error: %s", info ? info : "unknown");
+			break;
+		case SRDP_STATE_DISCONNECTED:
+			srdp_log(2, "disconnected");
+			break;
+		default:
+			break;
+	}
+}
+
+/* Human-readable reason for the last disconnect (server Error Info PDU). */
+static const char* srdp_disconnect_reason(freerdp* instance)
+{
+	UINT32 code = g_last_error_info;
+	if (code == 0 && instance && instance->context)
+		code = freerdp_error_info(instance);
+
+	if (code != 0)
+	{
+		const char* text = freerdp_get_error_info_string(code);
+		if (text && text[0])
+			return text;
+	}
+	return "connection ended";
+}
+
+/* ------------------------------------------------------------------ */
+/* frame hooks                                                         */
+/* ------------------------------------------------------------------ */
+
+static BOOL srdp_begin_paint(rdpContext* context)
+{
+	rdpGdi* gdi = context->gdi;
+	WINPR_ASSERT(gdi);
+	WINPR_ASSERT(gdi->primary);
+	WINPR_ASSERT(gdi->primary->hdc);
+	WINPR_ASSERT(gdi->primary->hdc->hwnd);
+	WINPR_ASSERT(gdi->primary->hdc->hwnd->invalid);
+	gdi->primary->hdc->hwnd->invalid->null = TRUE;
+	return TRUE;
+}
+
+static BOOL srdp_end_paint(rdpContext* context)
+{
+	rdpGdi* gdi = context->gdi;
+	if (!gdi || !gdi->primary || !gdi->primary->hdc || !gdi->primary->hdc->hwnd ||
+	    !gdi->primary->hdc->hwnd->invalid || !gdi->primary_buffer)
+		return TRUE;
+
+	const HGDI_RGN rgn = gdi->primary->hdc->hwnd->invalid;
+	if (!rgn->null && g_frame_cb)
+	{
+		/* the GDI invalid region is not always in bounds (graphics resets, surface
+		 * frames): clamp it to the desktop before touching the framebuffer */
+		int32_t x0 = rgn->x;
+		int32_t y0 = rgn->y;
+		int32_t x1 = rgn->x + rgn->w;
+		int32_t y1 = rgn->y + rgn->h;
+		if (x0 < 0)
+			x0 = 0;
+		if (y0 < 0)
+			y0 = 0;
+		if (x1 > gdi->width)
+			x1 = gdi->width;
+		if (y1 > gdi->height)
+			y1 = gdi->height;
+		if (x1 <= x0 || y1 <= y0)
+			return TRUE;
+
+		g_frame_cb(g_user, gdi->primary_buffer, (int32_t)gdi->stride, x0, y0, x1 - x0, y1 - y0);
+
+		static LONG frame_count = 0;
+		const LONG n = InterlockedIncrement(&frame_count);
+
+		/* immediate dump request from the frontend (same frame as a screenshot) */
+		if (InterlockedExchange(&g_dump_req, 0) == 1)
+		{
+			FILE* f = fopen(g_dump_req_path, "wb");
+			if (f)
+			{
+				const size_t size = (size_t)gdi->height * gdi->stride;
+				fwrite(gdi->primary_buffer, 1, size, f);
+				fclose(f);
+				srdp_log(2, "raw framebuffer dumped (request) at frame %ld: %dx%d stride %u", n,
+				         gdi->width, gdi->height, (unsigned)gdi->stride);
+			}
+			else
+				srdp_log(4, "raw dump request failed: %s", g_dump_req_path);
+		}
+
+		/* optional raw framebuffer dump for debugging (env SRDP_DUMP_RAW=<path.raw>, SRDP_DUMP_FRAME=N) */
+		{
+			static LONG dump_target = -2;
+			if (dump_target == -2)
+			{
+				const char* path = getenv("SRDP_DUMP_RAW");
+				const char* tv = getenv("SRDP_DUMP_FRAME");
+				dump_target = (path && path[0]) ? (tv ? (LONG)atoi(tv) : 0) : 0;
+				if (dump_target <= 0)
+					dump_target = (path && path[0]) ? 1 : 0;
+			}
+			if (dump_target > 0 && n >= dump_target)
+			{
+				dump_target = 0;
+				const char* path = getenv("SRDP_DUMP_RAW");
+				FILE* f = path ? fopen(path, "wb") : NULL;
+				if (f)
+				{
+					const size_t size = (size_t)gdi->height * gdi->stride;
+					fwrite(gdi->primary_buffer, 1, size, f);
+					fclose(f);
+					srdp_log(2, "raw framebuffer dumped at frame %ld to %s (%dx%d, stride %u)",
+					         n, path, gdi->width, gdi->height, (unsigned)gdi->stride);
+				}
+				else
+					srdp_log(4, "raw dump failed: %s", path ? path : "(null)");
+			}
+		}
+
+		if (n == 1)
+			srdp_log(2, "first frame: %dx%d at %d,%d (stride %u)", x1 - x0, y1 - y0, x0, y0,
+			         (unsigned)gdi->stride);
+		else if ((n % 300) == 0)
+			srdp_log(1, "frames received: %ld", n);
+	}
+	return TRUE;
+}
+
+static BOOL srdp_desktop_resize(rdpContext* context)
+{
+	rdpGdi* gdi = context->gdi;
+	rdpSettings* settings = context->settings;
+	if (!gdi || !settings)
+		return FALSE;
+
+	const UINT32 w = freerdp_settings_get_uint32(settings, FreeRDP_DesktopWidth);
+	const UINT32 h = freerdp_settings_get_uint32(settings, FreeRDP_DesktopHeight);
+
+	if (!gdi_resize(gdi, w, h))
+		return FALSE;
+
+	srdp_log(2, "desktop resize: %ux%u", (unsigned)w, (unsigned)h);
+
+	if (g_size_cb)
+		g_size_cb(g_user, (int32_t)w, (int32_t)h);
+	return TRUE;
+}
+
+/* ------------------------------------------------------------------ */
+/* remote pointer (cursor)                                             */
+/*                                                                     */
+/* The client core routes pointer updates through the rdpGraphics      */
+/* Pointer prototype (the same extension point the official Windows    */
+/* client uses): New is called once per shape, Set on every switch,    */
+/* Free when the cache entry is replaced. We convert each shape to     */
+/* BGRA32 here so the managed side does not need FreeRDP colour        */
+/* conversion logic.                                                   */
+/* ------------------------------------------------------------------ */
+
+enum
+{
+	SRDP_CURSOR_HIDDEN = 0,
+	SRDP_CURSOR_DEFAULT = 1,
+	SRDP_CURSOR_BITMAP = 2
+};
+
+typedef struct
+{
+	rdpPointer pointer; /* must be first: the core allocates this by size */
+	BYTE* bgra;
+	UINT32 bgra_len;
+} srdpPointer;
+
+static void srdp_pointer_reset(srdpPointer* p)
+{
+	if (!p)
+		return;
+	free(p->bgra);
+	p->bgra = NULL;
+	p->bgra_len = 0;
+}
+
+static BOOL srdp_pointer_new(rdpContext* context, rdpPointer* pointer)
+{
+	srdpPointer* p = (srdpPointer*)pointer;
+	if (!p)
+		return FALSE;
+
+	srdp_pointer_reset(p);
+
+	const UINT32 w = pointer->width;
+	const UINT32 h = pointer->height;
+	/* large pointers are capped at 384x384 by the protocol; ignore garbage */
+	if (w == 0 || h == 0 || w > 512 || h > 512)
+	{
+		srdp_log(3, "pointer: ignoring invalid shape %ux%u", (unsigned)w, (unsigned)h);
+		return TRUE;
+	}
+
+	const UINT32 stride = w * 4;
+	const size_t size = (size_t)stride * h;
+	BYTE* bgra = (BYTE*)malloc(size);
+	if (!bgra)
+		return FALSE;
+
+	rdpGdi* gdi = context ? context->gdi : NULL;
+	const gdiPalette* palette = gdi ? &gdi->palette : NULL;
+
+	if (!freerdp_image_copy_from_pointer_data(bgra, PIXEL_FORMAT_BGRA32, stride, 0, 0, w, h,
+	                                          pointer->xorMaskData, pointer->lengthXorMask,
+	                                          pointer->andMaskData, pointer->lengthAndMask,
+	                                          pointer->xorBpp, palette))
+	{
+		free(bgra);
+		srdp_log(3, "pointer: failed to convert %ux%u xorBpp=%u", (unsigned)w, (unsigned)h,
+		         (unsigned)pointer->xorBpp);
+		return FALSE;
+	}
+
+	p->bgra = bgra;
+	p->bgra_len = (UINT32)size;
+	srdp_log(1, "pointer: shape %ux%u hotspot %u,%u xorBpp=%u", (unsigned)w, (unsigned)h,
+	         (unsigned)pointer->xPos, (unsigned)pointer->yPos, (unsigned)pointer->xorBpp);
+	return TRUE;
+}
+
+static void srdp_pointer_free(rdpContext* context, rdpPointer* pointer)
+{
+	WINPR_UNUSED(context);
+	srdp_pointer_reset((srdpPointer*)pointer);
+}
+
+static BOOL srdp_pointer_set(rdpContext* context, rdpPointer* pointer)
+{
+	WINPR_UNUSED(context);
+
+	const srdp_cursor_cb cb = g_cursor_cb;
+	if (!cb)
+		return TRUE;
+
+	const srdpPointer* p = (const srdpPointer*)pointer;
+	if (p && p->bgra && p->bgra_len > 0)
+		cb(g_user, SRDP_CURSOR_BITMAP, (int32_t)pointer->width, (int32_t)pointer->height,
+		   (int32_t)pointer->xPos, (int32_t)pointer->yPos, p->bgra);
+	else
+		cb(g_user, SRDP_CURSOR_DEFAULT, 0, 0, 0, 0, NULL);
+	return TRUE;
+}
+
+static BOOL srdp_pointer_set_null(rdpContext* context)
+{
+	WINPR_UNUSED(context);
+	const srdp_cursor_cb cb = g_cursor_cb;
+	if (cb)
+		cb(g_user, SRDP_CURSOR_HIDDEN, 0, 0, 0, 0, NULL);
+	return TRUE;
+}
+
+static BOOL srdp_pointer_set_default(rdpContext* context)
+{
+	WINPR_UNUSED(context);
+	const srdp_cursor_cb cb = g_cursor_cb;
+	if (cb)
+		cb(g_user, SRDP_CURSOR_DEFAULT, 0, 0, 0, 0, NULL);
+	return TRUE;
+}
+
+static BOOL srdp_pointer_set_position(rdpContext* context, UINT32 x, UINT32 y)
+{
+	WINPR_UNUSED(context);
+	WINPR_UNUSED(x);
+	WINPR_UNUSED(y);
+	return TRUE; /* server-side pointer warping is out of scope */
+}
+
+static void srdp_register_pointer(rdpContext* context)
+{
+	if (!context || !context->graphics || !g_cursor_cb)
+		return;
+
+	rdpPointer pointer = { 0 };
+	pointer.size = sizeof(srdpPointer);
+	pointer.New = srdp_pointer_new;
+	pointer.Free = srdp_pointer_free;
+	pointer.Set = srdp_pointer_set;
+	pointer.SetNull = srdp_pointer_set_null;
+	pointer.SetDefault = srdp_pointer_set_default;
+	pointer.SetPosition = srdp_pointer_set_position;
+	graphics_register_pointer(context->graphics, &pointer);
+	srdp_log(2, "remote pointer: enabled");
+}
+
+/* ------------------------------------------------------------------ */
+/* channel events: the frontend MUST subscribe these (like wfreerdp does),
+ * otherwise GFX/DISP/etc. interfaces are never wired into GDI and no frames
+ * arrive even though the channels open. */
+/* ------------------------------------------------------------------ */
+
+static void srdp_on_channel_connected(void* context, const ChannelConnectedEventArgs* e)
+{
+	if (!context || !e)
+		return;
+
+	srdp_log(2, "channel connected: %s", e->name);
+	/* wires rdpgfx -> gdi_graphics_pipeline_init, geometry, video, ... */
+	freerdp_client_OnChannelConnectedEventHandler(context, e);
+}
+
+static void srdp_on_channel_disconnected(void* context, const ChannelDisconnectedEventArgs* e)
+{
+	if (!context || !e)
+		return;
+
+	srdp_log(2, "channel disconnected: %s", e->name);
+	freerdp_client_OnChannelDisconnectedEventHandler(context, e);
+}
+
+/* ------------------------------------------------------------------ */
+/* instance callbacks                                                  */
+/* ------------------------------------------------------------------ */
+
+static BOOL srdp_authenticate(freerdp* instance, char** username, char** password, char** domain)
+{
+	/* Provide the credentials from the config copy (allocated with malloc,
+	 * FreeRDP takes ownership). */
+	WINPR_UNUSED(instance);
+	*username = _strdup(g_username ? g_username : "");
+	*password = _strdup(g_password ? g_password : "");
+	*domain = _strdup(g_domain ? g_domain : "");
+	return (*username && *password && *domain);
+}
+
+static DWORD srdp_verify_certificate(freerdp* instance, const char* host, UINT16 port,
+                                     const char* common_name, const char* subject,
+                                     const char* issuer, const char* fingerprint, DWORD flags)
+{
+	WINPR_UNUSED(instance);
+	WINPR_UNUSED(host);
+	WINPR_UNUSED(port);
+	WINPR_UNUSED(common_name);
+	WINPR_UNUSED(subject);
+	WINPR_UNUSED(issuer);
+	WINPR_UNUSED(fingerprint);
+	WINPR_UNUSED(flags);
+	return 1; /* accept */
+}
+
+/* FreeRDP calls this instead of the client_cli prompt when a stored
+ * certificate no longer matches the one presented by the server. Without an
+ * application callback it would print the question and read stdin, which a GUI
+ * app never sees. The managed side blocks on the UI thread here on purpose:
+ * the connection cannot continue until the user decides. */
+static DWORD srdp_verify_changed_certificate(freerdp* instance, const char* host, UINT16 port,
+                                             const char* common_name, const char* subject,
+                                             const char* issuer, const char* new_fingerprint,
+                                             const char* old_subject, const char* old_issuer,
+                                             const char* old_fingerprint, DWORD flags)
+{
+	WINPR_UNUSED(instance);
+	WINPR_UNUSED(common_name);
+	WINPR_UNUSED(flags);
+
+	if (!g_cert_cb)
+	{
+		/* No UI attached (SmokeTest, FrameTest, old callers): keep the
+		 * historical behaviour and accept the change. */
+		srdp_log(2, "certificate changed for %s:%u, accepting (no handler)", host ? host : "?",
+		         (unsigned)port);
+		return 1;
+	}
+
+	srdp_log(2, "certificate changed for %s:%u, asking the user", host ? host : "?",
+	         (unsigned)port);
+
+	const int32_t decision = g_cert_cb(g_user, host, (int32_t)port, subject ? subject : "",
+	                                   issuer ? issuer : "", new_fingerprint ? new_fingerprint : "",
+	                                   old_subject ? old_subject : "",
+	                                   old_issuer ? old_issuer : "",
+	                                   old_fingerprint ? old_fingerprint : "");
+
+	if (decision <= 0)
+	{
+		srdp_log(2, "certificate rejected by the user");
+		return 0;
+	}
+	if (decision >= 2)
+	{
+		srdp_log(2, "certificate accepted for this session only");
+		return 2;
+	}
+	srdp_log(2, "certificate accepted and stored");
+	return 1;
+}
+
+static BOOL srdp_apply_gfx(rdpSettings* settings)
+{
+	const int32_t mode = g_gfx_mode;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, mode != 0))
+		return FALSE;
+
+	if (mode == 0)
+	{
+		srdp_log(2, "gfx pipeline: disabled");
+		return TRUE;
+	}
+
+	if (!freerdp_settings_set_bool(settings, FreeRDP_GfxProgressive, TRUE))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_GfxProgressiveV2, TRUE))
+		return FALSE;
+
+#ifdef WITH_GFX_H264
+	const BOOL h264 = (mode >= 2);
+	if (!freerdp_settings_set_bool(settings, FreeRDP_GfxH264, h264))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444, mode >= 3))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_GfxAVC444v2, mode >= 3))
+		return FALSE;
+#else
+	if (mode >= 2)
+		srdp_log(3, "gfx: H.264/AVC not compiled in, using progressive");
+#endif
+
+	srdp_log(2, "gfx pipeline: %s",
+	         mode >= 3 ? "avc444" : (mode == 2 ? "avc420" : "progressive"));
+	return TRUE;
+}
+
+static BOOL srdp_pre_connect(freerdp* instance)
+{
+	rdpSettings* settings = instance->context->settings;
+	WINPR_ASSERT(settings);
+
+	if (g_cert_store_ready &&
+	    !freerdp_settings_set_string(settings, FreeRDP_ConfigPath, g_cert_store_root))
+		return FALSE;
+
+	UINT32 maxw = 0;
+	UINT32 maxh = 0;
+	INT32 minx = INT32_MAX;
+	INT32 miny = INT32_MAX;
+	INT32 maxx = INT32_MIN;
+	INT32 maxy = INT32_MIN;
+
+	for (UINT32 i = 0; i < g_monitor_count; i++)
+	{
+		const rdpMonitor* m = &g_monitors[i];
+		if (m->x < minx)
+			minx = m->x;
+		if (m->y < miny)
+			miny = m->y;
+		if (m->x + m->width > maxx)
+			maxx = m->x + m->width;
+		if (m->y + m->height > maxy)
+			maxy = m->y + m->height;
+	}
+	if (g_monitor_count == 0)
+	{
+		minx = miny = 0;
+		maxx = 1280;
+		maxy = 720;
+		g_monitor_count = 0;
+	}
+
+	for (UINT32 i = 0; i < g_monitor_count; i++)
+	{
+		const rdpMonitor* m = &g_monitors[i];
+		srdp_log(2, "monitor[%u]: %dx%d at %d,%d%s", i, (int)m->width, (int)m->height, (int)m->x,
+		         (int)m->y, m->is_primary ? " (primary)" : "");
+	}
+	srdp_log(2, "virtual desktop: %dx%d", (int)(maxx - minx), (int)(maxy - miny));
+
+	if (!freerdp_settings_set_string(settings, FreeRDP_ServerHostname, g_host))
+		return FALSE;
+	if (!freerdp_settings_set_uint32(settings, FreeRDP_ServerPort, (UINT32)g_port))
+		return FALSE;
+	if (!freerdp_settings_set_uint32(settings, FreeRDP_DesktopWidth, (UINT32)(maxx - minx)))
+		return FALSE;
+	if (!freerdp_settings_set_uint32(settings, FreeRDP_DesktopHeight, (UINT32)(maxy - miny)))
+		return FALSE;
+	if (!freerdp_settings_set_uint32(settings, FreeRDP_ColorDepth, (UINT32)g_color_depth))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, TRUE))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_UseMultimon, g_monitor_count > 1))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_ForceMultimon, g_monitor_count > 1))
+		return FALSE;
+	/* Do not let FreeRDP tunnel RDP through HTTPS_PROXY (it stalls the stream and
+	 * disables UDP multitransport). Clearing the env vars keeps ProxyType=NONE. */
+	SetEnvironmentVariableA("HTTPS_PROXY", NULL);
+	SetEnvironmentVariableA("https_proxy", NULL);
+	SetEnvironmentVariableA("HTTP_PROXY", NULL);
+	SetEnvironmentVariableA("http_proxy", NULL);
+	if (!freerdp_settings_set_uint32(settings, FreeRDP_ProxyType, PROXY_TYPE_NONE))
+		return FALSE;
+	srdp_log(2, "proxy disabled for RDP (env cleared, PROXY_TYPE_NONE)");
+	if (!freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, g_enable_clipboard != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_AudioPlayback, g_enable_audio != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_AudioCapture, g_enable_microphone != 0))
+		return FALSE;
+
+	/* Audio playback: register the rdpsnd channel with an explicit subsystem so the
+	 * winmm backend (waveOut -> WASAPI) is used instead of the silent "fake" stub.
+	 * freerdp_client_add_*_channel deduplicates, so the auto-added (argument-less)
+	 * entries from freerdp_client_load_addins will not override these. */
+	if (g_enable_audio)
+	{
+		const char* params[] = { "rdpsnd", "sys:winmm" };
+		if (!freerdp_client_add_static_channel(settings, 2, params))
+			return FALSE;
+		if (!freerdp_client_add_dynamic_channel(settings, 2, params))
+			return FALSE;
+		srdp_log(2, "audio: rdpsnd sys:winmm (playback enabled)");
+	}
+	else
+	{
+		freerdp_client_del_static_channel(settings, "rdpsnd");
+		freerdp_client_del_dynamic_channel(settings, "rdpsnd");
+		srdp_log(2, "audio: disabled");
+	}
+
+	/* Microphone capture (audin channel, winmm backend). Off by default: many
+	 * servers disable audio capture by policy. */
+	if (g_enable_microphone)
+	{
+		const char* params[] = { "audin", "sys:winmm" };
+		if (!freerdp_client_add_dynamic_channel(settings, 2, params))
+			return FALSE;
+		srdp_log(2, "microphone: audin sys:winmm (capture enabled)");
+	}
+	else
+	{
+		freerdp_client_del_dynamic_channel(settings, "audin");
+		freerdp_client_del_dynamic_channel(settings, "ainput");
+	}
+
+	if (!freerdp_settings_set_uint32(settings, FreeRDP_FrameAcknowledge, (UINT32)g_frame_ack))
+		return FALSE;
+
+	/* The GFX pipeline (and therefore H.264/AVC444) is disabled by default for a
+	 * client unless the cmdline parser runs with its defaults. Enable the mode
+	 * selected by the quality profile. */
+	if (!srdp_apply_gfx(settings))
+		return FALSE;
+
+	/* Server-side visual effects / performance flags (sent in Client Info). */
+	if (!freerdp_settings_set_bool(settings, FreeRDP_DisableWallpaper, g_disable_wallpaper != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_DisableFullWindowDrag,
+	                               g_disable_full_window_drag != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_DisableMenuAnims, g_disable_menu_anims != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_DisableThemes, g_disable_themes != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_AllowFontSmoothing,
+	                               g_allow_font_smoothing != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_AllowDesktopComposition,
+	                               g_allow_desktop_composition != 0))
+		return FALSE;
+
+	if (g_connection_type > 0 &&
+	    !freerdp_settings_set_uint32(settings, FreeRDP_ConnectionType, (UINT32)g_connection_type))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_NetworkAutoDetect,
+	                               g_network_auto_detect != 0))
+		return FALSE;
+
+	if (!freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, g_enable_udp != 0))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransportUdp, g_enable_udp != 0))
+		return FALSE;
+	srdp_log(2, "multitransport udp: %s", g_enable_udp ? "enabled" : "disabled");
+
+	if (!g_enable_clipboard)
+	{
+		freerdp_dynamic_channel_collection_del(settings, "cliprdr");
+		freerdp_static_channel_collection_del(settings, "cliprdr");
+	}
+
+	/* log active dynamic channels (only if any are registered at this point) */
+	{
+		const size_t count = freerdp_settings_get_uint32(settings, FreeRDP_DynamicChannelArraySize);
+		if (count > 0)
+		{
+			char list[512] = { 0 };
+			for (size_t i = 0; i < count && i < 32; i++)
+			{
+				const ADDIN_ARGV* arg = freerdp_settings_get_pointer_array(
+				    settings, FreeRDP_DynamicChannelArray, i);
+				if (!arg || !arg->argv || !arg->argv[0])
+					break;
+				if (list[0])
+					strncat(list, ",", sizeof(list) - strlen(list) - 1);
+				strncat(list, arg->argv[0], sizeof(list) - strlen(list) - 1);
+			}
+			srdp_log(2, "dynamic channels: %s", list[0] ? list : "(none)");
+		}
+	}
+	/* Support a desktop larger than any single local monitor. */
+	if (!freerdp_settings_set_bool(settings, FreeRDP_Fullscreen, TRUE))
+		return FALSE;
+
+	/* monitor layout (client -> server) */
+	rdpMonitor* mons = NULL;
+	UINT32 count = g_monitor_count;
+	if (count == 0)
+	{
+		mons = (rdpMonitor*)calloc(1, sizeof(rdpMonitor));
+		if (!mons)
+			return FALSE;
+		mons->x = 0;
+		mons->y = 0;
+		mons->width = 1280;
+		mons->height = 720;
+		mons->is_primary = TRUE;
+		mons->orig_screen = 0;
+		count = 1;
+	}
+	else
+	{
+		mons = (rdpMonitor*)calloc(count, sizeof(rdpMonitor));
+		if (!mons)
+			return FALSE;
+		memcpy(mons, g_monitors, count * sizeof(rdpMonitor));
+	}
+
+	if (!freerdp_settings_set_monitor_def_array_sorted(settings, mons, count))
+	{
+		free(mons);
+		return FALSE;
+	}
+	free(mons);
+	return TRUE;
+}
+
+static BOOL srdp_post_connect(freerdp* instance)
+{
+	rdpContext* context = instance->context;
+
+	if (!gdi_init(instance, PIXEL_FORMAT_BGRX32))
+		return FALSE;
+
+	/* our frame hooks override the (already installed) gdi hooks */
+	context->update->BeginPaint = srdp_begin_paint;
+	context->update->EndPaint = srdp_end_paint;
+	context->update->DesktopResize = srdp_desktop_resize;
+
+	/* remote cursor shapes (no-op when the managed side did not ask for them) */
+	srdp_register_pointer(context);
+
+	if (g_size_cb)
+		g_size_cb(g_user, context->gdi->width, context->gdi->height);
+
+	srdp_log(2, "session established, framebuffer %dx%d, bpp=%u", (int)context->gdi->width,
+	         (int)context->gdi->height, 32);
+	return TRUE;
+}
+
+static void srdp_post_disconnect(freerdp* instance)
+{
+	if (!instance || !instance->context)
+		return;
+	srdp_log(2, "post_disconnect");
+	gdi_free(instance);
+	notify_state(SRDP_STATE_DISCONNECTED, srdp_disconnect_reason(instance));
+}
+
+static int srdp_logon_error_info(freerdp* instance, UINT32 data, UINT32 type)
+{
+	WINPR_UNUSED(instance);
+	WINPR_UNUSED(data);
+	WINPR_UNUSED(type);
+	return 1;
+}
+
+static BOOL srdp_client_new(freerdp* instance, rdpContext* context)
+{
+	if (!instance || !context)
+		return FALSE;
+
+	instance->PreConnect = srdp_pre_connect;
+	instance->PostConnect = srdp_post_connect;
+	instance->PostDisconnect = srdp_post_disconnect;
+	instance->LogonErrorInfo = srdp_logon_error_info;
+	instance->Authenticate = srdp_authenticate;
+	instance->VerifyCertificateEx = srdp_verify_certificate;
+	instance->VerifyChangedCertificateEx = srdp_verify_changed_certificate;
+
+	/* required: without these the GFX pipeline opens but never renders */
+	PubSub_SubscribeChannelConnected(instance->context->pubSub, srdp_on_channel_connected);
+	PubSub_SubscribeChannelDisconnected(instance->context->pubSub, srdp_on_channel_disconnected);
+
+	WINPR_UNUSED(context);
+	return TRUE;
+}
+
+static void srdp_client_free(freerdp* instance, rdpContext* context)
+{
+	if (!instance || !instance->context)
+		return;
+	PubSub_UnsubscribeChannelConnected(instance->context->pubSub, srdp_on_channel_connected);
+	PubSub_UnsubscribeChannelDisconnected(instance->context->pubSub, srdp_on_channel_disconnected);
+	WINPR_UNUSED(context);
+}
+
+/* ------------------------------------------------------------------ */
+/* main loop thread                                                    */
+/* ------------------------------------------------------------------ */
+
+static DWORD WINAPI srdp_thread_proc(LPVOID arg)
+{
+	freerdp* instance = (freerdp*)arg;
+	DWORD result = 0;
+
+	srdp_log(2, "rdp thread started");
+	notify_state(SRDP_STATE_CONNECTING, NULL);
+
+	if (!freerdp_connect(instance))
+	{
+		result = freerdp_get_last_error(instance->context);
+		srdp_log(4, "freerdp_connect failed, error=0x%08x", (unsigned)result);
+		g_last_error_info = freerdp_error_info(instance);
+		notify_state(SRDP_STATE_ERROR, srdp_disconnect_reason(instance));
+		return result;
+	}
+
+	notify_state(SRDP_STATE_CONNECTED, NULL);
+	InterlockedExchange(&g_connected, 1);
+
+	srdp_log(2, "entering event loop");
+
+	for (;;)
+	{
+		while (!freerdp_shall_disconnect_context(instance->context) &&
+		       InterlockedOr(&g_run, 0) && !InterlockedOr(&g_reconnect_requested, 0))
+		{
+			HANDLE handles[MAXIMUM_WAIT_OBJECTS] = { 0 };
+			const DWORD nCount = freerdp_get_event_handles(instance->context, handles,
+			                                               ARRAYSIZE(handles));
+			if (nCount == 0)
+			{
+				srdp_log(4, "freerdp_get_event_handles returned 0");
+				break;
+			}
+
+			const DWORD status = WaitForMultipleObjects(nCount, handles, FALSE, 100);
+			if (status == WAIT_FAILED)
+			{
+				srdp_log(4, "WaitForMultipleObjects failed, gle=%lu", GetLastError());
+				break;
+			}
+
+			const ULONGLONG tick = GetTickCount64();
+			if (!freerdp_check_event_handles(instance->context))
+			{
+				const UINT32 err = freerdp_get_last_error(instance->context);
+				srdp_log(4, "freerdp_check_event_handles failed, error=0x%08x", (unsigned)err);
+				g_last_error_info = freerdp_error_info(instance);
+				notify_state(SRDP_STATE_ERROR, srdp_disconnect_reason(instance));
+				break;
+			}
+
+			const ULONGLONG elapsed = GetTickCount64() - tick;
+			if (elapsed > 500)
+				srdp_log(3, "event handling took %llu ms (decode/processing stall)", elapsed);
+		}
+
+		if (InterlockedExchange(&g_reconnect_requested, 0) == 1 &&
+		    InterlockedOr(&g_run, 0) == 1)
+		{
+			InterlockedExchange(&g_connected, 0);
+			g_last_error_info = 0;
+			notify_state(SRDP_STATE_CONNECTING, "reconnecting");
+			srdp_log(2, "reconnect: requesting");
+
+			if (freerdp_reconnect(instance))
+			{
+				InterlockedExchange(&g_connected, 1);
+				notify_state(SRDP_STATE_CONNECTED, NULL);
+				srdp_log(2, "reconnect: success");
+				continue;
+			}
+
+			result = freerdp_get_last_error(instance->context);
+			g_last_error_info = freerdp_error_info(instance);
+			srdp_log(4, "reconnect: failed, error=0x%08x", (unsigned)result);
+			if (InterlockedOr(&g_run, 0) == 1)
+				notify_state(SRDP_STATE_ERROR, srdp_disconnect_reason(instance));
+		}
+
+		break;
+	}
+
+	InterlockedExchange(&g_connected, 0);
+	srdp_log(2, "leaving event loop: shall_disconnect=%d run=%ld last_error=0x%08x",
+	         freerdp_shall_disconnect_context(instance->context) ? 1 : 0,
+	         InterlockedOr(&g_run, 0), (unsigned)freerdp_get_last_error(instance->context));
+
+	g_last_error_info = freerdp_error_info(instance);
+	srdp_log(2, "disconnect: %s, last_error=0x%08x, errorInfo=0x%08x (%s)",
+	         (InterlockedOr(&g_run, 0) == 0) ? "stop requested" : "connection ended",
+	         (unsigned)freerdp_get_last_error(instance->context), (unsigned)g_last_error_info,
+	         srdp_disconnect_reason(instance));
+	freerdp_disconnect(instance);
+	return result;
+}
+
+/* ------------------------------------------------------------------ */
+/* exported API                                                        */
+/* ------------------------------------------------------------------ */
+
+SRDP_API int srdp_start(const srdp_config* cfg)
+{
+	if (InterlockedCompareExchange(&g_run, 1, 0) == 1)
+		return SRDP_ERR_BUSY;
+
+	if (!cfg || !cfg->host || !cfg->host[0])
+		return SRDP_ERR_PARAM;
+
+	g_port = (cfg->port > 0 && cfg->port <= 65535) ? (UINT16)cfg->port : 3389;
+
+	free(g_host);
+	free(g_username);
+	free(g_password);
+	free(g_domain);
+	free(g_monitors);
+	g_host = _strdup(cfg->host);
+	g_username = _strdup(cfg->username ? cfg->username : "");
+	g_password = _strdup(cfg->password ? cfg->password : "");
+	g_domain = _strdup(cfg->domain ? cfg->domain : "");
+
+	g_monitor_count = (UINT32)cfg->monitor_count;
+	if (g_monitor_count > 0)
+	{
+		if (g_monitor_count > 16)
+			g_monitor_count = 16;
+		g_monitors = (rdpMonitor*)calloc(g_monitor_count, sizeof(rdpMonitor));
+		for (UINT32 i = 0; i < g_monitor_count; i++)
+		{
+			const int32_t* src = &cfg->monitors[i * 6];
+			rdpMonitor* m = &g_monitors[i];
+			m->x = src[0];
+			m->y = src[1];
+			m->width = src[2];
+			m->height = src[3];
+			m->is_primary = (src[4] != 0) ? TRUE : FALSE;
+			m->orig_screen = (UINT32)src[5];
+		}
+	}
+
+	g_user = cfg->user;
+	g_frame_cb = cfg->on_frame;
+	g_size_cb = cfg->on_size;
+	g_state_cb = cfg->on_state;
+	g_log_cb = cfg->on_log;
+	g_cursor_cb = cfg->on_cursor;
+	g_cert_cb = cfg->on_certificate_changed;
+	g_log_level = (cfg->log_level >= 0 && cfg->log_level <= 5) ? cfg->log_level : 2;
+	srdp_resolve_cert_store();
+	g_enable_audio = cfg->enable_audio;
+	g_enable_microphone = (cfg->enable_microphone != 0) ? 1 : 0;
+	g_enable_clipboard = (cfg->enable_clipboard == 0) ? 0 : 1;
+	g_enable_udp = (cfg->enable_udp != 0) ? 1 : 0;
+	g_frame_ack = (cfg->frame_ack >= 0 && cfg->frame_ack <= 16) ? cfg->frame_ack : 2;
+	g_enable_gfx = (cfg->enable_gfx == 0) ? 0 : 1;
+
+	/* New callers set color_depth; old ones leave it 0 and keep the legacy behaviour. */
+	const BOOL legacy_quality = (cfg->color_depth == 0);
+	g_color_depth = legacy_quality ? 32 : ((cfg->color_depth == 16) ? 16 : 32);
+	if (legacy_quality)
+	{
+		g_gfx_mode = g_enable_gfx ? 3 : 0;
+		g_disable_wallpaper = 0;
+		g_disable_full_window_drag = 0;
+		g_disable_menu_anims = 0;
+		g_disable_themes = 0;
+		g_allow_font_smoothing = 1;
+		g_allow_desktop_composition = 1;
+		g_connection_type = 0;
+		g_network_auto_detect = 0;
+	}
+	else
+	{
+		g_gfx_mode = (cfg->gfx_mode >= 0 && cfg->gfx_mode <= 3) ? cfg->gfx_mode : 3;
+		g_disable_wallpaper = (cfg->disable_wallpaper != 0) ? 1 : 0;
+		g_disable_full_window_drag = (cfg->disable_full_window_drag != 0) ? 1 : 0;
+		g_disable_menu_anims = (cfg->disable_menu_anims != 0) ? 1 : 0;
+		g_disable_themes = (cfg->disable_themes != 0) ? 1 : 0;
+		g_allow_font_smoothing = (cfg->allow_font_smoothing != 0) ? 1 : 0;
+		g_allow_desktop_composition = (cfg->allow_desktop_composition != 0) ? 1 : 0;
+		g_connection_type =
+		    (cfg->connection_type >= 0 && cfg->connection_type <= 7) ? cfg->connection_type : 0;
+		g_network_auto_detect = (cfg->network_auto_detect != 0) ? 1 : 0;
+	}
+
+	srdp_logger_init();
+
+	srdp_log(2, "start: host=%s port=%u user=%s domain=%s monitors=%u", g_host, g_port,
+	         (g_username && g_username[0]) ? g_username : "(none)",
+	         (g_domain && g_domain[0]) ? g_domain : "(none)", (unsigned)g_monitor_count);
+	srdp_log(2, "quality: depth=%d gfx=%d frameAck=%d udp=%d audio=%d clipboard=%d effects=%s",
+	         (int)g_color_depth, (int)g_gfx_mode, (int)g_frame_ack, (int)g_enable_udp,
+	         (int)g_enable_audio, (int)g_enable_clipboard,
+	         (g_disable_wallpaper || g_disable_full_window_drag || g_disable_menu_anims ||
+	          g_disable_themes)
+	             ? "reduced"
+	             : "full");
+
+	if (!g_initialized)
+	{
+		InitializeCriticalSection(&g_lock);
+		g_initialized = 1;
+		WSADATA wsa;
+		if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+			return SRDP_ERR_ALLOC;
+	}
+
+	InterlockedExchange(&g_connected, 0);
+	InterlockedExchange(&g_reconnect_requested, 0);
+	g_last_error_info = 0;
+
+	RDP_CLIENT_ENTRY_POINTS entry = { 0 };
+	entry.Version = RDP_CLIENT_INTERFACE_VERSION;
+	entry.Size = sizeof(RDP_CLIENT_ENTRY_POINTS_V1);
+	entry.ContextSize = sizeof(srdpContext);
+	entry.ClientNew = srdp_client_new;
+	entry.ClientFree = srdp_client_free;
+	entry.ClientStart = NULL;
+	entry.ClientStop = NULL;
+
+	rdpContext* context = freerdp_client_context_new(&entry);
+	if (!context)
+		return SRDP_ERR_ALLOC;
+	g_instance = context->instance;
+
+	g_thread = CreateThread(NULL, 0, srdp_thread_proc, g_instance, 0, NULL);
+	if (!g_thread)
+	{
+		freerdp_client_context_free(g_instance->context);
+		g_instance = NULL;
+		return SRDP_ERR_ALLOC;
+	}
+	return SRDP_OK;
+}
+
+SRDP_API void srdp_stop(void)
+{
+	srdp_log(2, "stop requested");
+	InterlockedExchange(&g_connected, 0);
+	InterlockedExchange(&g_reconnect_requested, 0);
+	if (InterlockedExchange(&g_run, 0) == 0)
+		return;
+
+	freerdp* instance = NULL;
+	if (g_initialized)
+	{
+		EnterCriticalSection(&g_lock);
+		instance = g_instance;
+		g_instance = NULL;
+		LeaveCriticalSection(&g_lock);
+	}
+	else
+	{
+		instance = g_instance;
+		g_instance = NULL;
+	}
+
+	if (instance)
+		freerdp_abort_connect_context(instance->context);
+
+	if (g_thread)
+	{
+		if (WaitForSingleObject(g_thread, 10000) == WAIT_TIMEOUT)
+		{
+			srdp_log(3, "connect thread is still busy after 10s (certificate prompt?); "
+			            "waiting up to 5s more");
+			if (WaitForSingleObject(g_thread, 5000) == WAIT_TIMEOUT)
+			{
+				/* Freeing the context now would let a live thread use freed
+				 * memory. Leak it instead: the process is shutting down. */
+				srdp_log(4, "connect thread did not exit; leaving its context allocated "
+				            "to avoid a use-after-free");
+				CloseHandle(g_thread);
+				g_thread = NULL;
+				notify_state(SRDP_STATE_DISCONNECTED, NULL);
+				return;
+			}
+		}
+		CloseHandle(g_thread);
+		g_thread = NULL;
+	}
+	if (instance)
+		freerdp_client_context_free(instance->context);
+
+	notify_state(SRDP_STATE_DISCONNECTED, NULL);
+}
+
+SRDP_API int srdp_reconnect(void)
+{
+	if (InterlockedOr(&g_run, 0) != 1)
+		return SRDP_ERR_PARAM;
+	if (!g_thread || !g_instance)
+		return SRDP_ERR_PARAM;
+	if (WaitForSingleObject(g_thread, 0) == WAIT_OBJECT_0)
+		return SRDP_ERR_PARAM; /* thread already exited: caller does a full restart */
+	if (InterlockedOr(&g_connected, 0) != 1)
+		return SRDP_ERR_BUSY; /* connect/reconnect already in progress */
+
+	InterlockedExchange(&g_reconnect_requested, 1);
+	srdp_log(2, "reconnect requested (soft, session kept)");
+	return SRDP_OK;
+}
+
+SRDP_API void srdp_mouse(uint16_t flags, uint16_t x, uint16_t y)
+{
+	if (InterlockedOr(&g_connected, 0) != 1)
+		return;
+
+	EnterCriticalSection(&g_lock);
+	freerdp* instance = g_instance;
+	if (instance && instance->context && instance->context->input &&
+	    instance->context->input->MouseEvent)
+		instance->context->input->MouseEvent(instance->context->input, flags, x, y);
+	LeaveCriticalSection(&g_lock);
+}
+
+SRDP_API void srdp_keyboard(uint16_t flags, uint16_t code)
+{
+	if (InterlockedOr(&g_connected, 0) != 1)
+		return;
+
+	EnterCriticalSection(&g_lock);
+	freerdp* instance = g_instance;
+	if (instance && instance->context && instance->context->input &&
+	    instance->context->input->KeyboardEvent)
+		instance->context->input->KeyboardEvent(instance->context->input, flags, (UINT8)code);
+	LeaveCriticalSection(&g_lock);
+}
+
+SRDP_API int32_t srdp_state(void)
+{
+	return InterlockedOr(&g_run, 0);
+}
+
+SRDP_API void srdp_request_dump(const char* path)
+{
+	if (!path || !path[0])
+		return;
+	strncpy(g_dump_req_path, path, sizeof(g_dump_req_path) - 1);
+	g_dump_req_path[sizeof(g_dump_req_path) - 1] = '\0';
+	InterlockedExchange(&g_dump_req, 1);
+}
+
+

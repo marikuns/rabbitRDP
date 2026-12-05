@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>FrameTest</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\app\Native.cs" Link="Native.cs" />
+    <Compile Include="..\..\app\RdpSession.cs" Link="RdpSession.cs" />
+    <Compile Include="..\..\app\Log.cs" Link="Log.cs" />
+    <Compile Include="..\..\app\AppConfig.cs" Link="AppConfig.cs" />
+  </ItemGroup>
+</Project>

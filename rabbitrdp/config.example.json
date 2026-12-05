@@ -1,0 +1,63 @@
+﻿{
+  "lastConnection": "Мой сервер",
+  "debugPreview": false,
+  "controlBarButtons": [
+    { "id": "connections", "visible": true },
+    { "id": "settings", "visible": true },
+    { "id": "fullscreen", "visible": true },
+    { "id": "minimize", "visible": true },
+    { "id": "alwaysOnTop", "visible": true },
+    { "id": "fit", "visible": true },
+    { "id": "sizeToWindow", "visible": true },
+    { "id": "reconnect", "visible": true },
+    { "id": "disconnect", "visible": true }
+  ],
+  "connections": [
+    {
+      "name": "Мой сервер",
+      "host": "192.168.1.10",
+      "port": 3389,
+      "username": "user",
+      "savePassword": true,
+      "domain": "",
+      "logLevel": "info",
+      "monitorsMode": "auto",
+      "fitMode": "contain",
+      "remoteCursor": true,
+      "audio": true,
+      "microphone": false,
+      "clipboard": true,
+      "udp": false,
+      "gfx": true,
+      "frameAck": 2,
+      "qualityProfile": "lan",
+      "colorDepth": 32,
+      "gfxMode": "avc444",
+      "disableWallpaper": false,
+      "disableFullWindowDrag": false,
+      "disableMenuAnims": false,
+      "disableThemes": false,
+      "fontSmoothing": true,
+      "desktopComposition": true,
+      "maxFps": 60,
+      "scalingQuality": "high",
+      "borderOverlay": false,
+      "borderColor": "#FF3B30",
+      "borderThickness": 3,
+      "watermarkText": ""
+    },
+    {
+      "name": "Тестовая машина (с рамкой)",
+      "host": "192.168.1.20",
+      "port": 3389,
+      "username": "admin",
+      "savePassword": true,
+      "domain": "",
+      "audio": true,
+      "borderOverlay": true,
+      "borderColor": "#00C2FF",
+      "borderThickness": 4,
+      "watermarkText": "RDP"
+    }
+  ]
+}

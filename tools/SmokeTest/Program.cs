@@ -1,0 +1,67 @@
+using System.Runtime.InteropServices;
+using Rdp.Shared;
+
+// usage: SmokeTest <host> [port] [user] [password] [seconds]
+if (args.Length < 1)
+{
+    Console.WriteLine("usage: SmokeTest <host> [port] [user] [password] [seconds]");
+    return 2;
+}
+
+var host = args[0];
+var port = args.Length > 1 ? int.Parse(args[1]) : 3389;
+var user = args.Length > 2 ? args[2] : "";
+var pass = args.Length > 3 ? args[3] : "";
+var seconds = args.Length > 4 ? int.Parse(args[4]) : 20;
+
+var monitors = new[] { 0, 0, 1920, 1080, 1, 0 };
+var handle = GCHandle.Alloc(monitors, GCHandleType.Pinned);
+
+Native.FrameCb frame = (_, buffer, stride, x, y, w, h) =>
+    Console.WriteLine($"[frame] {w}x{h} at {x},{y} stride={stride}");
+Native.SizeCb size = (_, w, h) => Console.WriteLine($"[size] {w}x{h}");
+Native.StateCb state = (_, s, info) => Console.WriteLine($"[state] {s} {info}");
+Native.LogCb log = (_, level, msg) => Console.WriteLine($"[log:{level}] {msg}");
+
+var cfg = new Native.SrdpConfig
+{
+    Host = host,
+    Port = port,
+    Username = user,
+    Password = pass,
+    Domain = "",
+    MonitorCount = 1,
+    Monitors = handle.AddrOfPinnedObject(),
+    LogLevel = 2,
+    EnableAudio = 0,
+    EnableClipboard = 1,
+    EnableUdp = 1,
+    FrameAck = 2,
+    EnableGfx = 1,
+    User = nint.Zero,
+    OnFrame = frame,
+    OnSize = size,
+    OnState = state,
+    OnLog = log,
+};
+
+Console.WriteLine($"connecting to {host}:{port} as '{user}'...");
+var rc = Native.srdp_start(in cfg);
+Console.WriteLine($"srdp_start -> {rc}");
+if (rc != 0) return 1;
+
+var deadline = DateTime.UtcNow.AddSeconds(seconds);
+var frames = 0;
+var mouseTests = 0;
+while (DateTime.UtcNow < deadline)
+{
+    Thread.Sleep(50);
+    // send input even when not connected / after failure: must not crash
+    Native.srdp_mouse(0x0800 /* PTR_FLAGS_MOVE */, 100, 100);
+    Native.srdp_keyboard(0x0000, 0x1E);
+    mouseTests++;
+}
+
+Native.srdp_stop();
+Console.WriteLine("done");
+return 0;

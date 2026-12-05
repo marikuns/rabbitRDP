@@ -1,0 +1,2 @@
+# Vendored third-party sources are stored as-is: no line-ending conversion.
+native/third_party/** -text

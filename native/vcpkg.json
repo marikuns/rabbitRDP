@@ -1,0 +1,10 @@
+{
+  "name": "superrdp-shim",
+  "version": "0.1.0",
+  "dependencies": [
+    {
+      "name": "freerdp",
+      "features": ["client"]
+    }
+  ]
+}

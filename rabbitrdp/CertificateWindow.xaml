@@ -1,0 +1,123 @@
+<Window x:ClassModifier="internal" x:Class="RabbitRDP.CertificateWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:RabbitRDP"
+        Width="640" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" WindowStartupLocation="CenterScreen" ShowInTaskbar="False">
+    <Border Style="{StaticResource WindowFrame}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <local:ChromeHeader x:Name="Header" Title="Сертификат сервера" />
+
+            <StackPanel Grid.Row="1" Margin="22,4,22,18">
+                <Border Background="#2A2419" CornerRadius="9"
+                        BorderBrush="#4A3A22" BorderThickness="1"
+                        Padding="14,12" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock x:Name="EndpointText" FontSize="15" FontWeight="SemiBold"
+                                   Foreground="{StaticResource Text}" Text="host:3389" />
+                        <TextBlock Margin="0,5,0,0" FontSize="12" Foreground="#F0C674"
+                                   TextWrapping="Wrap"
+                                   Text="Сертификат сервера отличается от сохранённого. Это может быть подмена — уточните отпечаток у администратора сервера, прежде чем доверять." />
+                    </StackPanel>
+                </Border>
+
+                <Border Background="{StaticResource Surface}" CornerRadius="9"
+                        BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                        Padding="14,12" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="Новый сертификат" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource Text}" />
+
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="86" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Text="Subject" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" />
+                            <TextBlock x:Name="NewSubjectText" Grid.Column="1" FontSize="11.5"
+                                       Foreground="{StaticResource Text}" TextWrapping="Wrap" />
+
+                            <TextBlock Grid.Row="1" Text="Issuer" Margin="0,4,0,0" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" />
+                            <TextBlock x:Name="NewIssuerText" Grid.Row="1" Grid.Column="1"
+                                       Margin="0,4,0,0" FontSize="11.5"
+                                       Foreground="{StaticResource Text}" TextWrapping="Wrap" />
+
+                            <TextBlock Grid.Row="2" Text="Отпечаток" Margin="0,4,0,0" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" />
+                            <TextBlock x:Name="NewFingerprintText" Grid.Row="2" Grid.Column="1"
+                                       Margin="0,4,0,0" FontSize="11"
+                                       FontFamily="Consolas" Foreground="{StaticResource Text}"
+                                       TextWrapping="Wrap" />
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource BorderSoft}"
+                                Margin="0,12,0,10" />
+
+                        <TextBlock Text="Сохранённый сертификат" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource Muted}" />
+
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="86" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Text="Subject" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" />
+                            <TextBlock x:Name="OldSubjectText" Grid.Column="1" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+
+                            <TextBlock Grid.Row="1" Text="Issuer" Margin="0,4,0,0" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" />
+                            <TextBlock x:Name="OldIssuerText" Grid.Row="1" Grid.Column="1"
+                                       Margin="0,4,0,0" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+
+                            <TextBlock Grid.Row="2" Text="Отпечаток" Margin="0,4,0,0" FontSize="11.5"
+                                       Foreground="{StaticResource Muted}" />
+                            <TextBlock x:Name="OldFingerprintText" Grid.Row="2" Grid.Column="1"
+                                       Margin="0,4,0,0" FontSize="11"
+                                       FontFamily="Consolas" Foreground="{StaticResource Muted}"
+                                       TextWrapping="Wrap" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Margin="2,0,0,10" FontSize="11.5" Foreground="{StaticResource Muted}"
+                           TextWrapping="Wrap"
+                           Text="«Доверять» запомнит новый сертификат, «Доверять один раз» — только для этого подключения. «Отмена» разорвёт подключение." />
+
+                <WrapPanel HorizontalAlignment="Right">
+                    <Button x:Name="TrustButton" Content="Доверять"
+                            Style="{StaticResource PrimaryButton}" Width="130"
+                            IsDefault="True" Click="Trust_Click" />
+                    <Button x:Name="TrustOnceButton" Content="Доверять один раз"
+                            Style="{StaticResource GhostButton}" Width="170" Margin="8,0,0,0"
+                            Click="TrustOnce_Click" />
+                    <Button x:Name="CancelButton" Content="Отмена"
+                            Style="{StaticResource GhostButton}" Width="110" Margin="8,0,0,0"
+                            IsCancel="True" Click="Cancel_Click" />
+                </WrapPanel>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>
