@@ -348,7 +348,7 @@ native/           C shim over the RDP engine + third_party (fetched, not in git)
 Licensing/        RabbitRDP.Licensing and RabbitRDP.Licensing.Core
 server/           license server
 tests/            licensing and server tests
-tools/            SmokeTest, FrameTest, build and diagnostics scripts
+tools/            SmokeTest, build and diagnostics scripts
 ```
 
 Checking without the UI:

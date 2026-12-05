@@ -354,7 +354,7 @@ native/           C-прокладка над RDP-движком + third_party (
 Licensing/        RabbitRDP.Licensing и RabbitRDP.Licensing.Core
 server/           сервер лицензий
 tests/            тесты лицензирования и сервера
-tools/            SmokeTest, FrameTest, скрипты сборки и диагностики
+tools/            SmokeTest, скрипты сборки и диагностики
 ```
 
 Проверка без UI:

@@ -652,8 +652,8 @@ static DWORD srdp_verify_changed_certificate(freerdp* instance, const char* host
 
 	if (!g_cert_cb)
 	{
-		/* No UI attached (SmokeTest, FrameTest, old callers): keep the
-		 * historical behaviour and accept the change. */
+		/* No UI attached (SmokeTest, old callers): keep the historical behaviour
+		 * and accept the change. */
 		srdp_log(2, "certificate changed for %s:%u, accepting (no handler)", host ? host : "?",
 		         (unsigned)port);
 		return 1;
