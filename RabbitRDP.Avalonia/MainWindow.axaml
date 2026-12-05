@@ -3,10 +3,47 @@
         x:Class="RabbitRDP.Avalonia.MainWindow"
         Title="RabbitRDP"
         Width="900" Height="600"
-        Background="#141418">
-  <TextBlock Text="RabbitRDP — Avalonia"
-             Foreground="#E8E8EC"
-             FontSize="20"
-             HorizontalAlignment="Center"
-             VerticalAlignment="Center" />
+        Background="{DynamicResource Bg}">
+  <Border Classes="windowFrame" Margin="24">
+    <ScrollViewer>
+      <StackPanel Margin="24" Spacing="16">
+        <TextBlock Classes="h1" Text="RabbitRDP — тема Avalonia" />
+        <TextBlock Classes="caption" Text="Проверка кистей, типографики и шаблонов" />
+
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Theme="{StaticResource PrimaryButton}" Content="Подключиться" />
+          <Button Theme="{StaticResource SecondaryButton}" Content="Настройки" />
+          <Button Theme="{StaticResource GhostButton}" Content="Отмена" />
+          <Button Theme="{StaticResource DangerGhostButton}" Content="Удалить" />
+          <Button Theme="{StaticResource IconButton}" Content="⟳" />
+        </StackPanel>
+
+        <TextBox Theme="{StaticResource DarkTextBox}"
+                 Width="280"
+                 HorizontalAlignment="Left"
+                 Watermark="Имя пользователя" />
+
+        <StackPanel Orientation="Horizontal" Spacing="18">
+          <CheckBox Theme="{StaticResource DarkCheckBox}" Content="Запомнить" IsChecked="True" />
+          <RadioButton Theme="{StaticResource DarkRadio}" Content="Вариант" IsChecked="True" />
+        </StackPanel>
+
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <ToggleButton Theme="{StaticResource PillToggle}" Content="LAN" IsChecked="True" />
+          <ToggleButton Theme="{StaticResource PillToggle}" Content="Интернет" />
+          <ToggleButton Theme="{StaticResource PillToggle}" Content="Слабый канал" />
+        </StackPanel>
+
+        <ListBox Theme="{StaticResource DarkListBox}" Height="140">
+          <ListBoxItem Theme="{StaticResource DarkListBoxItem}"
+                       Content="Рабочий стол — 1920×1080" />
+          <ListBoxItem Theme="{StaticResource DarkListBoxItem}"
+                       Content="Сервер — 2560×1440" />
+        </ListBox>
+
+        <TextBlock Classes="label" Text="Текстовая метка" />
+        <TextBlock Classes="mono" Text="stride=7680 frames=42" />
+      </StackPanel>
+    </ScrollViewer>
+  </Border>
 </Window>
