@@ -45,7 +45,8 @@
             <Button Theme="{StaticResource IconButton}">
               <icons:SymbolIcon Symbol="{x:Static local:Icons.Settings}"
                                 FontSize="14"
-                                IconVariant="Regular" />
+                                IconVariant="Regular"
+                                Foreground="{StaticResource Muted}" />
             </Button>
           </StackPanel>
 

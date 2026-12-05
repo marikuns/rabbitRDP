@@ -1,5 +1,6 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia">
 
   <Styles.Resources>
     <!-- ================= palette ================= -->
@@ -580,5 +581,10 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="BoxShadow" Value="0 0 16 0 #80000000" />
+  </Style>
+
+  <!-- icons placed inside buttons follow the button foreground -->
+  <Style Selector="Button icons|SymbolIcon">
+    <Setter Property="Foreground" Value="{ReflectionBinding $parent[Button].Foreground}" />
   </Style>
 </Styles>
