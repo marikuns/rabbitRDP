@@ -43,6 +43,9 @@ public static class Icons
     public const Symbol ChevronLeft = Symbol.ChevronLeft;
     public const Symbol ChevronRight = Symbol.ChevronRight;
     public const Symbol More = Symbol.MoreHorizontal;
+    public const Symbol Heart = Symbol.Heart;
+    public const Symbol Send = Symbol.Send;
+    public const Symbol Link = Symbol.Link;
 
     // dialogs / status
     public const Symbol Debug = Symbol.Bug;

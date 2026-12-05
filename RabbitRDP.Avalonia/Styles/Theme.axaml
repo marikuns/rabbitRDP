@@ -170,6 +170,127 @@
       </Style>
     </ControlTheme>
 
+    <!-- ================= window chrome ================= -->
+
+    <ControlTheme x:Key="CaptionButton" TargetType="Button">
+      <Setter Property="Width" Value="46" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Bd" Background="{TemplateBinding Background}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#Bd">
+        <Setter Property="Background" Value="#2A2A31" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#Bd">
+        <Setter Property="Background" Value="#33333C" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="CaptionCloseButton" TargetType="Button">
+      <Setter Property="Width" Value="46" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{StaticResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Bd" Background="{TemplateBinding Background}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#Bd">
+        <Setter Property="Background" Value="#C42B1C" />
+      </Style>
+      <Style Selector="^:pointerover">
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#Bd">
+        <Setter Property="Background" Value="#A62A1A" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="SupportButton" TargetType="Button">
+      <Setter Property="Height" Value="26" />
+      <Setter Property="MinWidth" Value="54" />
+      <Setter Property="Margin" Value="2,0" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Bd" CornerRadius="4" Background="{TemplateBinding Background}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#Bd">
+        <Setter Property="Opacity" Value="0.85" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#Bd">
+        <Setter Property="Opacity" Value="0.7" />
+      </Style>
+    </ControlTheme>
+
+    <!-- monitor-window header buttons (Windows 11 caption colours) -->
+    <ControlTheme x:Key="HeaderButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#C8C8C8" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Chrome" Background="{TemplateBinding Background}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#Chrome">
+        <Setter Property="Background" Value="#3C3C42" />
+      </Style>
+      <Style Selector="^:pointerover">
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#Chrome">
+        <Setter Property="Background" Value="#4A4A52" />
+      </Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="HeaderCloseButton" TargetType="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#C8C8C8" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Chrome" Background="{TemplateBinding Background}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#Chrome">
+        <Setter Property="Background" Value="#E81123" />
+      </Style>
+      <Style Selector="^:pointerover">
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+      <Style Selector="^:pressed /template/ Border#Chrome">
+        <Setter Property="Background" Value="#B20E1C" />
+      </Style>
+    </ControlTheme>
+
     <!-- ================= navigation / toggles ================= -->
 
     <ControlTheme x:Key="NavItem" TargetType="ToggleButton">
