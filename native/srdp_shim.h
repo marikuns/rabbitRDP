@@ -4,10 +4,16 @@
 
 #include <stdint.h>
 
+#if defined(_WIN32)
 #ifdef SRDP_EXPORTS
 #define SRDP_API __declspec(dllexport)
 #else
 #define SRDP_API __declspec(dllimport)
+#endif
+#elif defined(__GNUC__) || defined(__clang__)
+#define SRDP_API __attribute__((visibility("default")))
+#else
+#define SRDP_API
 #endif
 
 #ifdef __cplusplus

@@ -7,6 +7,7 @@
  * GDI (software rasterizer), we only expose it.
  */
 #include "srdp_shim.h"
+#include "srdp_platform.h"
 
 /* order matters: winsock2.h pulls shellapi.h whose NIIF_* macros clash with
  * the rail.h enums, so include rail.h first (it includes shellapi itself at the end) */
@@ -14,8 +15,10 @@
 #include <winpr/wtypes.h>
 #include <freerdp/rail.h>
 
+#ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#endif
 
 #include <freerdp/freerdp.h>
 #include <freerdp/client.h>
@@ -31,8 +34,8 @@
 #include <winpr/synch.h>
 #include <winpr/thread.h>
 #include <winpr/wlog.h>
+#include <winpr/sysinfo.h>
 
-#include <bcrypt.h>
 #include <ctype.h>
 #include <time.h>
 #include <wchar.h>
@@ -55,6 +58,16 @@ static HANDLE g_thread = NULL;
 static CRITICAL_SECTION g_lock;
 static volatile LONG g_initialized = 0;
 static volatile LONG g_connected = 0; /* 1 only while a session is usable */
+
+/* InterlockedOr is a Windows intrinsic and is not provided by WinPR on POSIX. */
+static LONG srdp_atomic_load(volatile LONG* value)
+{
+#ifdef _WIN32
+	return InterlockedOr(value, 0);
+#else
+	return __atomic_load_n(value, __ATOMIC_SEQ_CST);
+#endif
+}
 
 /* config copy (owned) */
 static char* g_host = NULL;
@@ -119,147 +132,56 @@ static void srdp_log(int32_t level, const char* fmt, ...)
  *  - otherwise in the per-user profile (%APPDATA%\RabbitRDP\server_certs),
  *  - falling back to the profile when the chosen folder is not writable,
  *  - leaving FreeRDP's own default when even that fails. */
-static char g_cert_store_root[MAX_PATH] = { 0 };
+static char g_cert_store_root[SRDP_PATH_MAX] = { 0 };
 static BOOL g_cert_store_ready = FALSE;
-
-static BOOL srdp_dir_exists(const char* path)
-{
-	const DWORD attr = GetFileAttributesA(path);
-	return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
-}
-
-static BOOL srdp_ensure_dir(const char* path)
-{
-	char tmp[MAX_PATH];
-	if (srdp_dir_exists(path))
-		return TRUE;
-
-	strncpy(tmp, path, sizeof(tmp) - 1);
-	tmp[sizeof(tmp) - 1] = '\0';
-
-	for (char* p = tmp + 3; *p; p++) /* keep the "C:\" prefix */
-	{
-		if (*p != '\\')
-			continue;
-
-		*p = '\0';
-		if (!srdp_dir_exists(tmp) && !CreateDirectoryA(tmp, NULL) &&
-		    GetLastError() != ERROR_ALREADY_EXISTS)
-		{
-			*p = '\\';
-			return FALSE;
-		}
-		*p = '\\';
-	}
-
-	return CreateDirectoryA(path, NULL) || GetLastError() == ERROR_ALREADY_EXISTS ||
-	       srdp_dir_exists(path);
-}
-
-static BOOL srdp_dir_writable(const char* path)
-{
-	char probe[MAX_PATH];
-	if (!srdp_ensure_dir(path))
-		return FALSE;
-
-	snprintf(probe, sizeof(probe), "%s\\.write-test", path);
-	FILE* fp = fopen(probe, "w");
-	if (!fp)
-		return FALSE;
-	fclose(fp);
-	remove(probe);
-	return TRUE;
-}
-
-static BOOL srdp_has_pem(const char* dir)
-{
-	char pattern[MAX_PATH];
-	WIN32_FIND_DATAA data;
-	snprintf(pattern, sizeof(pattern), "%s\\*.pem", dir);
-
-	HANDLE find = FindFirstFileA(pattern, &data);
-	if (find == INVALID_HANDLE_VALUE)
-		return FALSE;
-
-	FindClose(find);
-	return TRUE;
-}
-
-static void srdp_copy_certs(const char* src_dir, const char* dst_dir)
-{
-	char pattern[MAX_PATH];
-	WIN32_FIND_DATAA data;
-	snprintf(pattern, sizeof(pattern), "%s\\*.pem", src_dir);
-
-	HANDLE find = FindFirstFileA(pattern, &data);
-	if (find == INVALID_HANDLE_VALUE)
-		return;
-
-	do
-	{
-		if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-			continue;
-
-		char src[MAX_PATH];
-		char dst[MAX_PATH];
-		snprintf(src, sizeof(src), "%s\\%s", src_dir, data.cFileName);
-		snprintf(dst, sizeof(dst), "%s\\%s", dst_dir, data.cFileName);
-		CopyFileA(src, dst, TRUE);
-	} while (FindNextFileA(find, &data));
-
-	FindClose(find);
-}
 
 /* One-time move of certificates trusted by earlier versions, which kept them in
  * FreeRDP's own store. Without it every known server would look "changed". */
 static void srdp_migrate_legacy_certs(const char* root)
 {
-	char dest[MAX_PATH];
-	snprintf(dest, sizeof(dest), "%s\\certs\\server", root);
+	char dest[SRDP_PATH_MAX];
+	snprintf(dest, sizeof(dest), "%s%ccerts%cserver", root, SRDP_PATH_SEP, SRDP_PATH_SEP);
 	if (srdp_has_pem(dest))
 		return;
 
-	const char* appdata = getenv("APPDATA");
-	if (!appdata || !appdata[0])
+	char base[SRDP_PATH_MAX];
+	if (!srdp_app_data_dir(base, sizeof(base)))
 		return;
 
 	const char* legacy[] = { "freerdp", "FreeRDP" };
 	for (size_t i = 0; i < sizeof(legacy) / sizeof(legacy[0]); i++)
 	{
-		char src[MAX_PATH];
-		snprintf(src, sizeof(src), "%s\\%s\\server", appdata, legacy[i]);
+		char src[SRDP_PATH_MAX];
+		snprintf(src, sizeof(src), "%s%c%s%cserver", base, SRDP_PATH_SEP, legacy[i],
+		         SRDP_PATH_SEP);
 		if (!srdp_has_pem(src))
 			continue;
 		if (!srdp_ensure_dir(dest))
 			return;
-		srdp_copy_certs(src, dest);
-		srdp_log(2, "certificate store: copied trusted certificates from %s", src);
+		if (srdp_copy_pems(src, dest) > 0)
+			srdp_log(2, "certificate store: copied trusted certificates from %s", src);
 	}
 }
 
 static void srdp_resolve_cert_store(void)
 {
-	char exe[MAX_PATH];
-	char portable[MAX_PATH];
-	char profile[MAX_PATH];
+	char exe[SRDP_PATH_MAX];
+	char portable[SRDP_PATH_MAX];
+	char profile[SRDP_PATH_MAX];
+	char data[SRDP_PATH_MAX];
 	BOOL portable_ok = FALSE;
 	BOOL profile_ok = FALSE;
 
 	g_cert_store_root[0] = '\0';
 	g_cert_store_ready = FALSE;
 
-	const DWORD len = GetModuleFileNameA(NULL, exe, (DWORD)sizeof(exe));
-	if (len > 0 && len < sizeof(exe))
+	if (srdp_exe_dir(exe, sizeof(exe)))
 	{
-		char* slash = strrchr(exe, '\\');
-		if (slash)
-			*slash = '\0';
-
-		char marker[MAX_PATH];
-		snprintf(marker, sizeof(marker), "%s\\portable.flag", exe);
-		if (GetFileAttributesA(marker) != INVALID_FILE_ATTRIBUTES)
+		char marker[SRDP_PATH_MAX];
+		snprintf(marker, sizeof(marker), "%s%cportable.flag", exe, SRDP_PATH_SEP);
+		if (srdp_file_exists(marker))
 		{
-			snprintf(portable, sizeof(portable), "%s\\server_certs", exe);
+			snprintf(portable, sizeof(portable), "%s%cserver_certs", exe, SRDP_PATH_SEP);
 			portable_ok = srdp_dir_writable(portable);
 			if (!portable_ok)
 				srdp_log(3, "portable.flag found but %s is not writable; "
@@ -268,10 +190,9 @@ static void srdp_resolve_cert_store(void)
 		}
 	}
 
-	const char* appdata = getenv("APPDATA");
-	if (!portable_ok && appdata && appdata[0])
+	if (!portable_ok && srdp_user_data_dir(data, sizeof(data)))
 	{
-		snprintf(profile, sizeof(profile), "%s\\RabbitRDP\\server_certs", appdata);
+		snprintf(profile, sizeof(profile), "%s%cserver_certs", data, SRDP_PATH_SEP);
 		profile_ok = srdp_dir_writable(profile);
 	}
 
@@ -285,7 +206,8 @@ static void srdp_resolve_cert_store(void)
 		strncpy(g_cert_store_root, profile, sizeof(g_cert_store_root) - 1);
 		g_cert_store_ready = TRUE;
 	}
-	else
+
+	if (!g_cert_store_ready)
 	{
 		srdp_log(3, "no writable certificate store; using the FreeRDP default");
 		return;
@@ -692,9 +614,9 @@ static BOOL srdp_authenticate(freerdp* instance, char** username, char** passwor
 	/* Provide the credentials from the config copy (allocated with malloc,
 	 * FreeRDP takes ownership). */
 	WINPR_UNUSED(instance);
-	*username = _strdup(g_username ? g_username : "");
-	*password = _strdup(g_password ? g_password : "");
-	*domain = _strdup(g_domain ? g_domain : "");
+	*username = srdp_strdup(g_username ? g_username : "");
+	*password = srdp_strdup(g_password ? g_password : "");
+	*domain = srdp_strdup(g_domain ? g_domain : "");
 	return (*username && *password && *domain);
 }
 
@@ -857,10 +779,10 @@ static BOOL srdp_pre_connect(freerdp* instance)
 		return FALSE;
 	/* Do not let FreeRDP tunnel RDP through HTTPS_PROXY (it stalls the stream and
 	 * disables UDP multitransport). Clearing the env vars keeps ProxyType=NONE. */
-	SetEnvironmentVariableA("HTTPS_PROXY", NULL);
-	SetEnvironmentVariableA("https_proxy", NULL);
-	SetEnvironmentVariableA("HTTP_PROXY", NULL);
-	SetEnvironmentVariableA("http_proxy", NULL);
+	srdp_unset_env("HTTPS_PROXY");
+	srdp_unset_env("https_proxy");
+	srdp_unset_env("HTTP_PROXY");
+	srdp_unset_env("http_proxy");
 	if (!freerdp_settings_set_uint32(settings, FreeRDP_ProxyType, PROXY_TYPE_NONE))
 		return FALSE;
 	srdp_log(2, "proxy disabled for RDP (env cleared, PROXY_TYPE_NONE)");
@@ -877,12 +799,12 @@ static BOOL srdp_pre_connect(freerdp* instance)
 	 * entries from freerdp_client_load_addins will not override these. */
 	if (g_enable_audio)
 	{
-		const char* params[] = { "rdpsnd", "sys:winmm" };
+		const char* params[] = { "rdpsnd", srdp_audio_backend() };
 		if (!freerdp_client_add_static_channel(settings, 2, params))
 			return FALSE;
 		if (!freerdp_client_add_dynamic_channel(settings, 2, params))
 			return FALSE;
-		srdp_log(2, "audio: rdpsnd sys:winmm (playback enabled)");
+		srdp_log(2, "audio: rdpsnd %s (playback enabled)", srdp_audio_backend());
 	}
 	else
 	{
@@ -895,10 +817,10 @@ static BOOL srdp_pre_connect(freerdp* instance)
 	 * servers disable audio capture by policy. */
 	if (g_enable_microphone)
 	{
-		const char* params[] = { "audin", "sys:winmm" };
+		const char* params[] = { "audin", srdp_audio_backend() };
 		if (!freerdp_client_add_dynamic_channel(settings, 2, params))
 			return FALSE;
-		srdp_log(2, "microphone: audin sys:winmm (capture enabled)");
+		srdp_log(2, "microphone: audin %s (capture enabled)", srdp_audio_backend());
 	}
 	else
 	{
@@ -1106,7 +1028,7 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 	for (;;)
 	{
 		while (!freerdp_shall_disconnect_context(instance->context) &&
-		       InterlockedOr(&g_run, 0) && !InterlockedOr(&g_reconnect_requested, 0))
+		       srdp_atomic_load(&g_run) && !srdp_atomic_load(&g_reconnect_requested))
 		{
 			HANDLE handles[MAXIMUM_WAIT_OBJECTS] = { 0 };
 			const DWORD nCount = freerdp_get_event_handles(instance->context, handles,
@@ -1140,7 +1062,7 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 		}
 
 		if (InterlockedExchange(&g_reconnect_requested, 0) == 1 &&
-		    InterlockedOr(&g_run, 0) == 1)
+		    srdp_atomic_load(&g_run) == 1)
 		{
 			InterlockedExchange(&g_connected, 0);
 			g_last_error_info = 0;
@@ -1158,7 +1080,7 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 			result = freerdp_get_last_error(instance->context);
 			g_last_error_info = freerdp_error_info(instance);
 			srdp_log(4, "reconnect: failed, error=0x%08x", (unsigned)result);
-			if (InterlockedOr(&g_run, 0) == 1)
+			if (srdp_atomic_load(&g_run) == 1)
 				notify_state(SRDP_STATE_ERROR, srdp_disconnect_reason(instance));
 		}
 
@@ -1168,11 +1090,11 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 	InterlockedExchange(&g_connected, 0);
 	srdp_log(2, "leaving event loop: shall_disconnect=%d run=%ld last_error=0x%08x",
 	         freerdp_shall_disconnect_context(instance->context) ? 1 : 0,
-	         InterlockedOr(&g_run, 0), (unsigned)freerdp_get_last_error(instance->context));
+	         srdp_atomic_load(&g_run), (unsigned)freerdp_get_last_error(instance->context));
 
 	g_last_error_info = freerdp_error_info(instance);
 	srdp_log(2, "disconnect: %s, last_error=0x%08x, errorInfo=0x%08x (%s)",
-	         (InterlockedOr(&g_run, 0) == 0) ? "stop requested" : "connection ended",
+	         (srdp_atomic_load(&g_run) == 0) ? "stop requested" : "connection ended",
 	         (unsigned)freerdp_get_last_error(instance->context), (unsigned)g_last_error_info,
 	         srdp_disconnect_reason(instance));
 	freerdp_disconnect(instance);
@@ -1198,10 +1120,10 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	free(g_password);
 	free(g_domain);
 	free(g_monitors);
-	g_host = _strdup(cfg->host);
-	g_username = _strdup(cfg->username ? cfg->username : "");
-	g_password = _strdup(cfg->password ? cfg->password : "");
-	g_domain = _strdup(cfg->domain ? cfg->domain : "");
+	g_host = srdp_strdup(cfg->host);
+	g_username = srdp_strdup(cfg->username ? cfg->username : "");
+	g_password = srdp_strdup(cfg->password ? cfg->password : "");
+	g_domain = srdp_strdup(cfg->domain ? cfg->domain : "");
 
 	g_monitor_count = (UINT32)cfg->monitor_count;
 	if (g_monitor_count > 0)
@@ -1284,9 +1206,11 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	{
 		InitializeCriticalSection(&g_lock);
 		g_initialized = 1;
+#ifdef _WIN32
 		WSADATA wsa;
 		if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
 			return SRDP_ERR_ALLOC;
+#endif
 	}
 
 	InterlockedExchange(&g_connected, 0);
@@ -1371,13 +1295,13 @@ SRDP_API void srdp_stop(void)
 
 SRDP_API int srdp_reconnect(void)
 {
-	if (InterlockedOr(&g_run, 0) != 1)
+	if (srdp_atomic_load(&g_run) != 1)
 		return SRDP_ERR_PARAM;
 	if (!g_thread || !g_instance)
 		return SRDP_ERR_PARAM;
 	if (WaitForSingleObject(g_thread, 0) == WAIT_OBJECT_0)
 		return SRDP_ERR_PARAM; /* thread already exited: caller does a full restart */
-	if (InterlockedOr(&g_connected, 0) != 1)
+	if (srdp_atomic_load(&g_connected) != 1)
 		return SRDP_ERR_BUSY; /* connect/reconnect already in progress */
 
 	InterlockedExchange(&g_reconnect_requested, 1);
@@ -1387,7 +1311,7 @@ SRDP_API int srdp_reconnect(void)
 
 SRDP_API void srdp_mouse(uint16_t flags, uint16_t x, uint16_t y)
 {
-	if (InterlockedOr(&g_connected, 0) != 1)
+	if (srdp_atomic_load(&g_connected) != 1)
 		return;
 
 	EnterCriticalSection(&g_lock);
@@ -1400,7 +1324,7 @@ SRDP_API void srdp_mouse(uint16_t flags, uint16_t x, uint16_t y)
 
 SRDP_API void srdp_keyboard(uint16_t flags, uint16_t code)
 {
-	if (InterlockedOr(&g_connected, 0) != 1)
+	if (srdp_atomic_load(&g_connected) != 1)
 		return;
 
 	EnterCriticalSection(&g_lock);
@@ -1413,7 +1337,7 @@ SRDP_API void srdp_keyboard(uint16_t flags, uint16_t code)
 
 SRDP_API int32_t srdp_state(void)
 {
-	return InterlockedOr(&g_run, 0);
+	return srdp_atomic_load(&g_run);
 }
 
 SRDP_API void srdp_request_dump(const char* path)
