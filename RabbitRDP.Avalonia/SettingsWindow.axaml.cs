@@ -33,7 +33,15 @@ public sealed partial class SettingsWindow : Window
 
     private readonly List<MonitorRow> _monitors = new();
     private bool _customMode;
-    private readonly StackPanel _monitorList = new();
+    private readonly MonitorLayoutEditor _editor = new();
+    private readonly StackPanel _monitorFields = new();
+    private readonly StackPanel _monitorToolbar = new();
+    private readonly TextBox _mx = Input(width: 62);
+    private readonly TextBox _my = Input(width: 62);
+    private readonly TextBox _mw = Input(width: 72);
+    private readonly TextBox _mh = Input(width: 72);
+    private readonly CheckBox _mPrimary = Check("основной");
+    private bool _syncingFields;
 
     private bool _syncingQuality;
     private bool _syncingPassword;
@@ -376,11 +384,10 @@ public sealed partial class SettingsWindow : Window
                       "Изменения кредов и раскладки применяются после переподключения.");
     }
 
-    private void BuildMonitorsSection(StackPanel panel)
+        private void BuildMonitorsSection(StackPanel panel)
     {
         var card = Card(panel, "Раскладка экранов",
-            "Виртуальный рабочий стол объявляется серверу. Пока используется табличный редактор; " +
-            "графический канвас появится отдельным шагом.");
+            "Виртуальный рабочий стол объявляется серверу. Тяните экраны прямо на канвасе — края магнитно прилипают друг к другу.");
 
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 0, 8) };
         var auto = Pill("Зеркалировать локальные", () => SetMonitorMode(false, fromUi: true));
@@ -391,25 +398,73 @@ public sealed partial class SettingsWindow : Window
         modes.Children.Add(custom);
         card.Children.Add(modes);
 
-        _monitorList.Margin = new Thickness(0, 0, 0, 8);
-        card.Children.Add(_monitorList);
+        _editor.Height = 260;
+        _editor.Margin = new Thickness(0, 0, 0, 10);
+        card.Children.Add(_editor);
 
-        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var add = new Button { Content = "+", Theme = GetTheme("SecondaryButton"), Width = 36 };
+        _monitorToolbar.Orientation = Orientation.Horizontal;
+        _monitorToolbar.Spacing = 6;
+        var add = new Button { Content = "+", Theme = GetTheme("SecondaryButton"), Width = 36, Padding = new Thickness(0) };
         add.Click += (_, _) => AddMonitor();
-        var remove = new Button { Content = "−", Theme = GetTheme("SecondaryButton"), Width = 36 };
+        var remove = new Button { Content = "−", Theme = GetTheme("SecondaryButton"), Width = 36, Padding = new Thickness(0) };
         remove.Click += (_, _) => RemoveSelectedMonitor();
         var copy = new Button { Content = "Скопировать локальные", Theme = GetTheme("GhostButton") };
         copy.Click += (_, _) => FillLocalMonitors();
-        toolbar.Children.Add(add);
-        toolbar.Children.Add(remove);
-        toolbar.Children.Add(copy);
-        card.Children.Add(toolbar);
+        var hint = new TextBlock
+        {
+            Text = "двойной клик по экрану — сделать основным",
+            Foreground = new SolidColorBrush(Color.Parse("#6E6E7A")),
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0),
+        };
+        _monitorToolbar.Children.Add(add);
+        _monitorToolbar.Children.Add(remove);
+        _monitorToolbar.Children.Add(copy);
+        _monitorToolbar.Children.Add(hint);
+        card.Children.Add(_monitorToolbar);
+
+        card.Children.Add(new TextBlock
+        {
+            Text = "Выбранный экран",
+            Foreground = new SolidColorBrush(Color.Parse("#94949F")),
+            FontSize = 11.5,
+            Margin = new Thickness(0, 12, 0, 8),
+        });
+
+        _monitorFields.Orientation = Orientation.Horizontal;
+        _monitorFields.Spacing = 8;
+        _monitorFields.Children.Add(LabeledBox("X", _mx));
+        _monitorFields.Children.Add(LabeledBox("Y", _my));
+        _monitorFields.Children.Add(LabeledBox("Ширина", _mw));
+        _monitorFields.Children.Add(LabeledBox("Высота", _mh));
+        _mPrimary.Margin = new Thickness(6, 18, 0, 0);
+        _monitorFields.Children.Add(_mPrimary);
+        card.Children.Add(_monitorFields);
+
+        _editor.Attach(_monitors);
+        _editor.SelectionChanged += SyncMonitorFields;
+        _editor.LayoutChanged += SyncMonitorFields;
+
+        _mx.TextChanged += (_, _) => ApplyMonitorField(_mx, v => SelectedRow()!.X = v);
+        _my.TextChanged += (_, _) => ApplyMonitorField(_my, v => SelectedRow()!.Y = v);
+        _mw.TextChanged += (_, _) => ApplyMonitorField(_mw, v => SelectedRow()!.Width = Math.Max(1, v));
+        _mh.TextChanged += (_, _) => ApplyMonitorField(_mh, v => SelectedRow()!.Height = Math.Max(1, v));
+        _mx.LostFocus += (_, _) => NormalizeEditorLayout();
+        _my.LostFocus += (_, _) => NormalizeEditorLayout();
+        _mPrimary.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncingFields || SelectedRow() is not { } row)
+                return;
+            row.Primary = _mPrimary.IsChecked == true;
+            _editor.Refresh();
+        };
 
         AddHint(card, "Минимум 200×200, максимум 8192 по стороне, до 16 мониторов. " +
-                      "Раскладка автоматически прижимается к осям (0,0). Изменения вступают после переподключения.");
+                      "Раскладка автоматически прижимается к осям (0,0). " +
+                      "Изменения вступают после переподключения; смена раскладки может переставить " +
+                      "развёрнутые окна на сервере.");
     }
-
     private ToggleButton? _modeAuto;
     private ToggleButton? _modeCustom;
 
@@ -575,6 +630,8 @@ public sealed partial class SettingsWindow : Window
     // ------------------------------------------------------------------
     // monitors
 
+        private MonitorRow? SelectedRow() => _editor.Selected;
+
     private void SetMonitorMode(bool custom, bool fromUi)
     {
         _customMode = custom;
@@ -586,7 +643,12 @@ public sealed partial class SettingsWindow : Window
         else if (_monitors.Count == 0)
             AddMonitor();
 
-        RebuildMonitorRows();
+        _editor.IsEnabled = custom;
+        _monitorToolbar.IsEnabled = custom;
+        _monitorFields.IsEnabled = custom;
+        ErrorText.Text = "";
+        _editor.Refresh();
+        SyncMonitorFields();
     }
 
     private void FillLocalMonitors()
@@ -596,8 +658,10 @@ public sealed partial class SettingsWindow : Window
         if (local.Count == 0)
             local.Add(new MonitorLayout(0, 0, 1920, 1080, true));
         foreach (var m in local)
-            _monitors.Add(new MonitorRow { X = m.X, Y = m.Y, Width = m.Width, Height = m.Height, Primary = m.Primary });
+            _monitors.Add(new MonitorRow(m));
         NormalizePrimary();
+        _editor.Refresh();
+        SyncMonitorFields();
     }
 
     private List<MonitorLayout> LocalMonitors()
@@ -618,19 +682,28 @@ public sealed partial class SettingsWindow : Window
 
         var x = _monitors.Count == 0 ? 0 : _monitors.Max(m => m.X + m.Width);
         var y = _monitors.Count == 0 ? 0 : _monitors.Min(m => m.Y);
-        _monitors.Add(new MonitorRow { X = x, Y = y, Width = 1920, Height = 1080 });
+        var row = new MonitorRow { X = x, Y = y, Width = 1920, Height = 1080 };
+        _monitors.Add(row);
         NormalizePrimary();
-        RebuildMonitorRows();
+        _editor.Refresh();
+        _editor.Select(row);
+        SyncMonitorFields();
     }
 
     private void RemoveSelectedMonitor()
     {
-        if (!_customMode || _monitors.Count == 0)
+        if (!_customMode)
             return;
 
-        _monitors.RemoveAt(_monitors.Count - 1);
+        var row = _editor.Selected ?? _monitors.LastOrDefault();
+        if (row is null)
+            return;
+
+        _monitors.Remove(row);
         NormalizePrimary();
-        RebuildMonitorRows();
+        _editor.Select(null);
+        _editor.Refresh();
+        SyncMonitorFields();
     }
 
     private void NormalizePrimary()
@@ -639,89 +712,50 @@ public sealed partial class SettingsWindow : Window
             _monitors[0].Primary = true;
     }
 
-    private void RebuildMonitorRows()
+    private void SyncMonitorFields()
     {
-        _monitorList.Children.Clear();
-        if (!_customMode)
-        {
-            _monitorList.Children.Add(Caption("Используется раскладка локальных мониторов."));
+        var row = SelectedRow();
+        _syncingFields = true;
+        _mx.Text = row?.X.ToString() ?? "";
+        _my.Text = row?.Y.ToString() ?? "";
+        _mw.Text = row?.Width.ToString() ?? "";
+        _mh.Text = row?.Height.ToString() ?? "";
+        _mPrimary.IsChecked = row?.Primary == true;
+        _syncingFields = false;
+    }
+
+    private void ApplyMonitorField(TextBox box, Action<int> apply)
+    {
+        if (_syncingFields || SelectedRow() is not { })
             return;
-        }
-
-        for (var i = 0; i < _monitors.Count; i++)
-        {
-            var row = _monitors[i];
-            var index = i;
-            var grid = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("24,64,64,74,74,Auto,Auto"),
-                Margin = new Thickness(0, 0, 0, 4),
-            };
-
-            grid.Children.Add(new TextBlock
-            {
-                Text = (i + 1).ToString(),
-                Foreground = new SolidColorBrush(Color.Parse("#94949F")),
-                VerticalAlignment = VerticalAlignment.Center,
-            });
-
-            AddCoord(grid, row.X, v => row.X = v, 1);
-            AddCoord(grid, row.Y, v => row.Y = v, 2);
-            AddCoord(grid, row.Width, v => row.Width = Math.Max(1, v), 3);
-            AddCoord(grid, row.Height, v => row.Height = Math.Max(1, v), 4);
-
-            var primary = new CheckBox
-            {
-                Content = "осн.",
-                Theme = GetTheme("DarkCheckBox"),
-                IsChecked = row.Primary,
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            primary.Click += (_, _) =>
-            {
-                foreach (var m in _monitors)
-                    m.Primary = false;
-                row.Primary = true;
-                RebuildMonitorRows();
-            };
-            Grid.SetColumn(primary, 5);
-            grid.Children.Add(primary);
-
-            var remove = new Button { Content = "×", Theme = GetTheme("GhostButton"), Width = 28 };
-            remove.Click += (_, _) =>
-            {
-                _monitors.RemoveAt(index);
-                NormalizePrimary();
-                RebuildMonitorRows();
-            };
-            Grid.SetColumn(remove, 6);
-            grid.Children.Add(remove);
-
-            _monitorList.Children.Add(grid);
-        }
-
-        _monitorList.Children.Add(Caption("X / Y / Ширина / Высота · «осн.» — основной монитор"));
+        if (!int.TryParse(box.Text, out var value))
+            return;
+        apply(value);
+        _editor.Refresh();
     }
 
-    private static void AddCoord(Grid grid, int value, Action<int> set, int column)
+    private void NormalizeEditorLayout()
     {
-        var box = new TextBox
-        {
-            Text = value.ToString(),
-            Theme = GetTheme("DarkTextBox"),
-            Margin = new Thickness(0, 0, 6, 0),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        box.TextChanged += (_, _) =>
-        {
-            if (int.TryParse(box.Text, out var parsed))
-                set(parsed);
-        };
-        Grid.SetColumn(box, column);
-        grid.Children.Add(box);
+        if (_syncingFields)
+            return;
+        _editor.NormalizeCoordinates();
+        SyncMonitorFields();
     }
 
+    private static StackPanel LabeledBox(string label, TextBox box)
+    {
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 10, 0) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            Foreground = new SolidColorBrush(Color.Parse("#7E7E8A")),
+            FontSize = 10.5,
+            Margin = new Thickness(2, 0, 0, 3),
+        });
+        box.VerticalAlignment = VerticalAlignment.Center;
+        panel.Children.Add(box);
+        return panel;
+    }
     // ------------------------------------------------------------------
     // values
 
@@ -1051,12 +1085,4 @@ public sealed partial class SettingsWindow : Window
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
 
-    private sealed class MonitorRow
-    {
-        public int X { get; set; }
-        public int Y { get; set; }
-        public int Width { get; set; } = 1920;
-        public int Height { get; set; } = 1080;
-        public bool Primary { get; set; }
-    }
 }
