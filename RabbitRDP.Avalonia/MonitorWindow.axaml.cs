@@ -744,7 +744,14 @@ public sealed partial class MonitorWindow : Window
 
         if (!_fullscreen)
         {
-            BeginMoveDrag(e);
+            try
+            {
+                BeginMoveDrag(e);
+            }
+            catch
+            {
+                // the platform may reject drags (e.g. a tiling compositor)
+            }
             e.Handled = true;
         }
     }
@@ -794,7 +801,14 @@ public sealed partial class MonitorWindow : Window
 
         if (edge is { } value)
         {
-            BeginResizeDrag(value, e);
+            try
+            {
+                BeginResizeDrag(value, e);
+            }
+            catch
+            {
+                // resizing is best-effort on compositors without edge dragging
+            }
             e.Handled = true;
         }
     }

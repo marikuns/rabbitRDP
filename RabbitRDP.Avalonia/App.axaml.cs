@@ -44,7 +44,7 @@ public partial class App : Application
                 };
             }
 
-            controller.WindowsChanged += () => AttachWindowCloseHandlers(controller);
+            controller.WindowsChanged += () => AttachWindowCloseHandlers(controller, manager);
 
             var profile = LastProfile(controller);
             if (controller.Root.AutoConnectLast && profile is not null &&
@@ -65,7 +65,7 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static void AttachWindowCloseHandlers(AppController controller)
+    private static void AttachWindowCloseHandlers(AppController controller, ConnectionsWindow manager)
     {
         foreach (var window in controller.Windows.ToList())
         {
@@ -75,6 +75,13 @@ public partial class App : Application
                     return;
 
                 controller.StopSessionIfNoWindows();
+                if (controller.Windows.Any(w => w.IsVisible))
+                    return;
+
+                // the session is over: bring the machine list back
+                if (!manager.IsVisible)
+                    manager.Show();
+                manager.Activate();
             });
         }
     }

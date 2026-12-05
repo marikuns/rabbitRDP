@@ -45,6 +45,7 @@ public sealed partial class ConnectionsWindow : Window
 
         _controller = controller;
         _startupMode = startupMode;
+        _openInstance = this;
         VersionText.Text = $"Версия {AppVersion()}";
         Header.ShowSupportLinks = true;
 
@@ -84,8 +85,12 @@ public sealed partial class ConnectionsWindow : Window
 
     public static void ShowSingle(AppController controller)
     {
-        if (_openInstance is { IsVisible: true })
+        if (_openInstance is not null)
         {
+            if (!_openInstance.IsVisible)
+                _openInstance.Show();
+            if (_openInstance.WindowState == WindowState.Minimized)
+                _openInstance.WindowState = WindowState.Normal;
             _openInstance.Activate();
             return;
         }
