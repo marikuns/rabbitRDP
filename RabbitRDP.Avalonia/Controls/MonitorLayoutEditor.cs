@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Rendering;
 
 namespace RabbitRDP.Avalonia.Controls;
 
@@ -14,7 +15,7 @@ namespace RabbitRDP.Avalonia.Controls;
 /// the bottom-right grip, and edges magnetically snap to other monitors.
 /// Coordinates stay in real desktop pixels; the canvas only scales them.
 /// </summary>
-internal sealed class MonitorLayoutEditor : Control
+internal sealed class MonitorLayoutEditor : Control, ICustomHitTest
 {
     private const int MinSide = 200;
     private const int MaxSide = 8192;
@@ -61,6 +62,8 @@ ClipToBounds = true;
             InvalidateVisual();
         };
     }
+
+    public bool HitTest(Point point) => new Rect(0, 0, Bounds.Width, Bounds.Height).Contains(point);
 
     public MonitorRow? Selected { get; private set; }
 
