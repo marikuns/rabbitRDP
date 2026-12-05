@@ -113,6 +113,11 @@ public partial class ChromeHeader : UserControl
         if (e.ChangedButton != MouseButton.Left)
             return;
 
+        // Caption and support buttons must not start a window drag or, on a
+        // double click, toggle maximize instead of activating the button.
+        if (IsInsideButton(e.OriginalSource as DependencyObject))
+            return;
+
         if (e.ClickCount == 2 && _canResize)
         {
             ToggleMaximize();
@@ -137,6 +142,18 @@ public partial class ChromeHeader : UserControl
 
     private void Telegram_Click(object sender, RoutedEventArgs e) =>
         SupportLinks.Open(SupportLinks.Telegram);
+
+    /// <summary>True when the routed event originates from a button template.</summary>
+    private static bool IsInsideButton(DependencyObject? source)
+    {
+        while (source is Visual)
+        {
+            if (source is Button)
+                return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+        return false;
+    }
 
     private void Minimize_Click(object sender, RoutedEventArgs e)
     {
