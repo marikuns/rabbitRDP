@@ -447,6 +447,22 @@ public sealed partial class SettingsWindow : Window
         _borderColor.TextChanged += (_, _) => UpdateColorSwatch();
         colorRow.Children.Add(_borderColor);
         colorRow.Children.Add(_colorSwatch);
+
+        var pick = new Button
+        {
+            Content = "…",
+            Theme = GetTheme("SecondaryButton"),
+            Width = 38,
+            Height = 26,
+        };
+        pick.Click += async (_, _) =>
+        {
+            var current = ConfigLoader.ParseColor(_borderColor.Text, RgbColor.FromArgb(0xFFFF0000));
+            if (await ColorPickerWindow.PickAsync(this, current) is { } color)
+                _borderColor.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
+        };
+        colorRow.Children.Add(pick);
+
         var palette = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
         foreach (var hex in new[] { "#FF3B30", "#FF9F0A", "#46E36B", "#0A84FF", "#BF5AF2", "#64D2FF", "#FFD60A", "#ECECEF" })
         {
