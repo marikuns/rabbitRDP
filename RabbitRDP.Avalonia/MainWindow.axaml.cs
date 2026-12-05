@@ -25,4 +25,7 @@ public partial class MainWindow : Window
 
     private async void ShowUnlockPassword_Click(object? sender, RoutedEventArgs e) =>
         await MasterPasswordWindow.AskUnlockAsync(this);
+
+    private void ShowLicense_Click(object? sender, RoutedEventArgs e) =>
+        LicenseWindow.ShowSingle(this);
 }

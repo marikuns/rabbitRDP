@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using RabbitRDP.Licensing;
+using Rdp.Shared;
 
 namespace RabbitRDP.Avalonia;
 
@@ -16,6 +18,8 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            InitializeLicense();
+
             // The tray owns the lifetime: closing the window hides it instead of
             // quitting. When the platform has no tray, closing still exits.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -23,7 +27,8 @@ public partial class App : Application
             var window = new MainWindow();
             desktop.MainWindow = window;
 
-            _tray = new TrayService(window, () => desktop.Shutdown(), () => ShowWindow(window));
+            _tray = new TrayService(window, () => desktop.Shutdown(),
+                                    () => LicenseWindow.ShowSingle(window));
             if (_tray.IsAvailable)
             {
                 window.Closing += (_, e) =>
@@ -37,14 +42,17 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static void ShowWindow(Window window)
+    private static void InitializeLicense()
     {
-        if (!window.IsVisible)
-            window.Show();
-
-        if (window.WindowState == WindowState.Minimized)
-            window.WindowState = WindowState.Normal;
-
-        window.Activate();
+        try
+        {
+            var manager = LicenseManager.Create();
+            manager.Initialize();
+            LicenseRuntime.Initialize(manager);
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("WARN", $"license initialization failed: {ex.Message}");
+        }
     }
 }

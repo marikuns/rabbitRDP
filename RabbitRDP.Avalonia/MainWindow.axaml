@@ -27,6 +27,8 @@
                     Click="ShowCreatePassword_Click" />
             <Button Theme="{StaticResource SecondaryButton}" Content="Ввести пароль"
                     Click="ShowUnlockPassword_Click" />
+            <Button Theme="{StaticResource SecondaryButton}" Content="Лицензия"
+                    Click="ShowLicense_Click" />
           </StackPanel>
 
           <StackPanel Orientation="Horizontal" Spacing="8">
