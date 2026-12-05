@@ -1,0 +1,28 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RabbitRDP.Avalonia.DebugPreviewWindow"
+        Title="RabbitRDP — debug preview (Ctrl+F12 — скрыть, F9 — dump PNG)"
+        Width="900" Height="520"
+        MinWidth="320" MinHeight="240"
+        WindowStartupLocation="Manual"
+        Background="#121216">
+  <Grid RowDefinitions="26,*">
+    <TextBlock x:Name="Stats"
+               Grid.Row="0"
+               Margin="8,5,8,0"
+               Foreground="#DCDCDC"
+               FontFamily="Consolas, Menlo, DejaVu Sans Mono, monospace"
+               FontSize="12" />
+
+    <Grid x:Name="ImageHost"
+          Grid.Row="1"
+          Margin="8,2,8,8"
+          Background="#000000"
+          ClipToBounds="True">
+      <Canvas x:Name="ImageCanvas">
+        <Image x:Name="Frame" Stretch="Fill" />
+      </Canvas>
+      <Canvas x:Name="OverlayCanvas" IsHitTestVisible="False" />
+    </Grid>
+  </Grid>
+</Window>
