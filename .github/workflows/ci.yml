@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main, avalonia]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  managed-windows:
+    name: Managed (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build solution
+        run: dotnet build RabbitRDP.sln -c Release
+      - name: Test solution
+        run: dotnet test RabbitRDP.sln -c Release --no-build
+
+  managed-linux:
+    name: Managed (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build portable projects
+        run: |
+          dotnet build RabbitRDP.Core/RabbitRDP.Core.csproj -c Release
+          dotnet build RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj -c Release
+          dotnet build Licensing/RabbitRDP.Licensing.Core/RabbitRDP.Licensing.Core.csproj -c Release
+          dotnet build Licensing/RabbitRDP.Licensing/RabbitRDP.Licensing.csproj -c Release
+          dotnet build server/RabbitRDP.LicenseServer/RabbitRDP.LicenseServer.csproj -c Release
+      - name: Test core and licensing
+        run: |
+          dotnet test tests/RabbitRDP.Core.Tests/RabbitRDP.Core.Tests.csproj -c Release
+          dotnet test tests/RabbitRDP.Licensing.Tests/RabbitRDP.Licensing.Tests.csproj -c Release
+
+  native-linux:
+    name: Native shim (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config ca-certificates \
+            freerdp3-dev libwinpr3-dev \
+            libavcodec-dev libavutil-dev libswresample-dev libswscale-dev \
+            libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
+      - name: Build shim
+        run: bash native/build.sh
+      - name: Verify exported symbols
+        run: |
+          nm -D --defined-only native/out/shim/lib/libsuperrdp_shim.so \
+            | grep -E ' srdp_(start|stop|mouse|keyboard|reconnect|state)$'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libsuperrdp_shim-linux-x64
+          path: native/out/shim/lib/libsuperrdp_shim.so
+          if-no-files-found: error
+
+  native-windows:
+    name: Native shim (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache third-party sources and dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            native/third_party/freerdp
+            native/third_party/openssl
+            native/third_party/zlib
+            native/third_party/ffmpeg
+            native/out/deps
+            native/out/src
+          key: native-windows-${{ hashFiles('native/third_party/README.md', 'native/fetch-ffmpeg.ps1', 'native/deps.ps1', 'native/freerdp2.ps1') }}
+      - name: Fetch pinned native sources
+        shell: pwsh
+        run: |
+          $tmp = Join-Path $env:RUNNER_TEMP 'third-party'
+          New-Item -ItemType Directory -Force $tmp | Out-Null
+          $items = @(
+            @{ Dir = 'freerdp'; Url = 'https://github.com/FreeRDP/FreeRDP/archive/fe1886e0d4a32b2570d7546c27cf47fb2b58973a.tar.gz' },
+            @{ Dir = 'openssl'; Url = 'https://github.com/openssl/openssl/archive/c1eeb9406b6142148f267594197d853403d10208.tar.gz' },
+            @{ Dir = 'zlib';    Url = 'https://github.com/madler/zlib/archive/a28e8d5acad59823917e4e556a87584a803ac15e.tar.gz' }
+          )
+          foreach ($item in $items) {
+            $dest = Join-Path 'native/third_party' $item.Dir
+            if ((Test-Path (Join-Path $dest 'CMakeLists.txt')) -or (Test-Path (Join-Path $dest 'Configure'))) {
+              Write-Host "$($item.Dir) sources already present"
+              continue
+            }
+            $archive = Join-Path $tmp ($item.Dir + '.tar.gz')
+            Invoke-WebRequest $item.Url -OutFile $archive -UseBasicParsing
+            New-Item -ItemType Directory -Force $dest | Out-Null
+            tar -xzf $archive --strip-components=1 -C $dest
+          }
+      - name: Fetch FFmpeg
+        shell: pwsh
+        run: ./native/fetch-ffmpeg.ps1
+      - name: Build OpenSSL and zlib
+        shell: pwsh
+        run: ./native/deps.ps1
+      - name: Build FreeRDP
+        shell: pwsh
+        run: ./native/freerdp2.ps1
+      - name: Build shim
+        shell: pwsh
+        run: ./native/build.ps1
+      - name: Verify DLL
+        shell: pwsh
+        run: |
+          $dll = 'native/out/build/x64/Release/superrdp_shim.dll'
+          if (-not (Test-Path $dll)) { throw "shim DLL missing: $dll" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: superrdp_shim-windows-x64
+          path: native/out/build/x64/Release/*.dll
+          if-no-files-found: error
