@@ -450,9 +450,9 @@ public sealed partial class SettingsWindow : Window
 
         var pick = new Button
         {
-            Content = "…",
+            Content = "Палитра…",
             Theme = GetTheme("SecondaryButton"),
-            Width = 38,
+            Width = 110,
             Height = 26,
         };
         pick.Click += async (_, _) =>
@@ -463,7 +463,7 @@ public sealed partial class SettingsWindow : Window
         };
         colorRow.Children.Add(pick);
 
-        var palette = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        var palette = new WrapPanel { Margin = new Thickness(0, 4, 0, 0), MaxWidth = 420 };
         foreach (var hex in new[] { "#FF3B30", "#FF9F0A", "#46E36B", "#0A84FF", "#BF5AF2", "#64D2FF", "#FFD60A", "#ECECEF" })
         {
             var color = hex;
@@ -477,8 +477,9 @@ public sealed partial class SettingsWindow : Window
             swatch.PointerPressed += (_, _) => _borderColor.Text = color;
             palette.Children.Add(swatch);
         }
-        colorRow.Children.Add(palette);
         AddField(overlay, "Цвет рамки/ватермарка:", colorRow);
+        palette.Margin = new Thickness(188, 0, 0, 8);
+        overlay.Children.Add(palette);
         AddField(overlay, "Толщина рамки (1–16):", _borderThickness, inputWidth: 76);
         AddField(overlay, "Ватермарк:", _watermark, inputWidth: 260);
         AddHint(overlay, "Пустой текст ватермарка = бейдж выключен.");
