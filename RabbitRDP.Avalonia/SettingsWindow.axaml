@@ -1,0 +1,53 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:RabbitRDP.Avalonia.Controls"
+        x:Class="RabbitRDP.Avalonia.SettingsWindow"
+        Title="RabbitRDP — настройки"
+        Width="960" Height="700"
+        CanResize="False"
+        SystemDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        WindowStartupLocation="CenterOwner">
+  <Border x:Name="Frame" Classes="windowFrame" Margin="12">
+    <Grid RowDefinitions="Auto,*,60">
+      <controls:ChromeHeader Grid.Row="0" x:Name="Header" Title="Настройки" />
+
+      <Grid Grid.Row="1" Margin="16,2,16,0" ColumnDefinitions="200,*">
+        <StackPanel x:Name="NavPanel" Margin="0,6,12,0" />
+
+        <Border Grid.Column="1"
+                Background="{StaticResource Surface}"
+                BorderBrush="{StaticResource BorderSoft}"
+                BorderThickness="1"
+                CornerRadius="11">
+          <ScrollViewer x:Name="ContentScroll"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled"
+                        Padding="18,16,14,16">
+            <StackPanel x:Name="ContentPanel" />
+          </ScrollViewer>
+        </Border>
+      </Grid>
+
+      <Grid Grid.Row="2" Margin="20,0,20,0">
+        <TextBlock x:Name="ErrorText"
+                   Foreground="#FF8A82"
+                   FontSize="12"
+                   VerticalAlignment="Center"
+                   TextWrapping="Wrap"
+                   MaxWidth="420"
+                   HorizontalAlignment="Left" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                    VerticalAlignment="Center" Spacing="8">
+          <Button Theme="{StaticResource GhostButton}" Content="Отмена" Width="96"
+                  Click="Cancel_Click" />
+          <Button Theme="{StaticResource SecondaryButton}" Content="Сохранить" Width="112"
+                  Click="Save_Click" />
+          <Button Theme="{StaticResource PrimaryButton}" Content="Применить и переподключиться"
+                  Width="240" Click="Apply_Click" />
+        </StackPanel>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

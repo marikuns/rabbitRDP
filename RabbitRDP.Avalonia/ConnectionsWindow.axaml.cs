@@ -391,8 +391,10 @@ public sealed partial class ConnectionsWindow : Window
 
     private async void Settings_Click(object? sender, RoutedEventArgs e)
     {
-        await MessageWindow.InfoAsync(this, "RabbitRDP",
-            "Настройки машины появятся на следующем шаге.");
+        if (SelectedProfile() is { } profile)
+            SettingsWindow.ShowSingle(_controller, this, profile);
+        else
+            await MessageWindow.InfoAsync(this, "RabbitRDP", "Сначала выберите машину.");
     }
 
     private async void Global_Click(object? sender, RoutedEventArgs e)

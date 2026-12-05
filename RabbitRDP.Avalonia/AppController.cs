@@ -44,6 +44,33 @@ public sealed class AppController
 
     public void NotifyProfilesChanged() => ProfilesChanged?.Invoke();
 
+    /// <summary>Inserts or replaces a profile and persists the configuration.</summary>
+    public void ApplyProfile(ConnectionProfile profile, bool makeActive)
+    {
+        var index = Root.Connections.FindIndex(p =>
+            string.Equals(p.Id, profile.Id, StringComparison.Ordinal));
+        if (index >= 0)
+            Root.Connections[index] = profile;
+        else
+            Root.Connections.Add(profile);
+
+        if (makeActive)
+        {
+            Config = profile;
+            Root.LastConnection = profile.Name;
+            Root.LastConnectionId = profile.Id;
+        }
+
+        ConfigLoader.Save(_configPath, Root);
+        NotifyProfilesChanged();
+    }
+
+    /// <summary>Placeholder until the RDP session is ported.</summary>
+    public void Reconnect(ConnectionProfile profile)
+    {
+        // The session layer will restart the active session here.
+    }
+
     /// <summary>Ensures the AES-GCM vault is unlocked, prompting the user if needed.</summary>
     public async Task<bool> EnsureVaultUnlockedAsync(Window? owner)
     {
