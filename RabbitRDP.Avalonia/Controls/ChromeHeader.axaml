@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:RabbitRDP.Avalonia"
              xmlns:icons="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
@@ -65,7 +65,7 @@
               Theme="{StaticResource CaptionButton}"
               ToolTip.Tip="Свернуть"
               Click="Minimize_Click">
-        <icons:SymbolIcon Symbol="{x:Static local:Icons.Minimize}" FontSize="10" IconVariant="Regular" />
+        <icons:SymbolIcon Symbol="{x:Static local:Icons.Minimize}" FontSize="12" IconVariant="Regular" Foreground="{StaticResource Text}" />
       </Button>
       <Button x:Name="MaximizeButton"
               Theme="{StaticResource CaptionButton}"
@@ -73,14 +73,15 @@
               Click="Maximize_Click">
         <icons:SymbolIcon x:Name="MaximizeGlyph"
                           Symbol="{x:Static local:Icons.Maximize}"
-                          FontSize="10"
-                          IconVariant="Regular" />
+                          FontSize="12"
+                          IconVariant="Regular"
+                          Foreground="{StaticResource Text}" />
       </Button>
       <Button x:Name="CloseButton"
               Theme="{StaticResource CaptionCloseButton}"
               ToolTip.Tip="Закрыть"
               Click="Close_Click">
-        <icons:SymbolIcon Symbol="{x:Static local:Icons.Close}" FontSize="10" IconVariant="Regular" />
+        <icons:SymbolIcon Symbol="{x:Static local:Icons.Close}" FontSize="12" IconVariant="Regular" Foreground="{StaticResource Text}" />
       </Button>
     </StackPanel>
   </Grid>
