@@ -2,17 +2,24 @@ using System.Runtime.InteropServices;
 using Rdp.Shared;
 
 // usage: SmokeTest <host> [port] [user] [password] [seconds]
+// password may be omitted and supplied through SRDP_PASSWORD instead
 if (args.Length < 1)
 {
     Console.WriteLine("usage: SmokeTest <host> [port] [user] [password] [seconds]");
+    Console.WriteLine("       password may be supplied through SRDP_PASSWORD");
+    Console.WriteLine("       SRDP_LOG=0..5 sets the log level, SRDP_AUDIO=1 enables sound");
     return 2;
 }
 
 var host = args[0];
 var port = args.Length > 1 ? int.Parse(args[1]) : 3389;
 var user = args.Length > 2 ? args[2] : "";
-var pass = args.Length > 3 ? args[3] : "";
+var pass = args.Length > 3 && args[3].Length > 0
+    ? args[3]
+    : Environment.GetEnvironmentVariable("SRDP_PASSWORD") ?? "";
 var seconds = args.Length > 4 ? int.Parse(args[4]) : 20;
+var logLevel = int.TryParse(Environment.GetEnvironmentVariable("SRDP_LOG"), out var level) ? level : 2;
+var audio = Environment.GetEnvironmentVariable("SRDP_AUDIO") == "1";
 
 var monitors = new[] { 0, 0, 1920, 1080, 1, 0 };
 var handle = GCHandle.Alloc(monitors, GCHandleType.Pinned);
@@ -32,8 +39,9 @@ var cfg = new Native.SrdpConfig
     Domain = "",
     MonitorCount = 1,
     Monitors = handle.AddrOfPinnedObject(),
-    LogLevel = 2,
-    EnableAudio = 0,
+    LogLevel = logLevel,
+    EnableAudio = audio ? 1 : 0,
+    EnableMicrophone = audio ? 1 : 0,
     EnableClipboard = 1,
     EnableUdp = 1,
     FrameAck = 2,
