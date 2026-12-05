@@ -20,16 +20,11 @@ namespace RabbitRDP;
 ///    WPF renders that bitmap on the GPU, so scaling a 4480×1440 desktop is
 ///    cheap compared to GDI+ per-frame CPU blits.
 /// </summary>
-internal sealed class WpfSession : IDisposable
+internal sealed class WpfSession : IDisposable, IFrameTarget
 {
-    private readonly object _sync = new();
-
-    private byte[] _pixels = new byte[4];
-    private int _desktopWidth;
-    private int _desktopHeight;
+    private readonly FrameBuffer _frame = new();
 
     private WriteableBitmap? _bitmap;               // UI thread only
-    private readonly List<Int32Rect> _pending = new();
 
     private static readonly Native.FrameCb FrameCb = OnFrame;
     private static readonly Native.SizeCb SizeCb = OnSize;
@@ -42,8 +37,6 @@ internal sealed class WpfSession : IDisposable
     private volatile bool _connected;
     private int _state;
     private bool _started;
-    private long _frameCount;
-    private long _lastFrameTicksUtc = DateTime.UtcNow.Ticks;
     private long _lastArrivalTick = Environment.TickCount64;
     private long _pendingInputTick;
     private int _loggedFrames;
@@ -60,15 +53,15 @@ internal sealed class WpfSession : IDisposable
     /// </summary>
     public static Func<CertificateInfo, CertificateDecision>? CertificateConfirmation { get; set; }
 
-    public int DesktopWidth => Volatile.Read(ref _desktopWidth);
-    public int DesktopHeight => Volatile.Read(ref _desktopHeight);
+    public int DesktopWidth => _frame.Width;
+    public int DesktopHeight => _frame.Height;
     public bool IsConnected => _connected;
     public bool IsConnecting => Volatile.Read(ref _state) == 1;
 
     /// <summary>Monotonically increasing frame counter, incremented for every received update.</summary>
-    public long Version => Volatile.Read(ref _frameCount);
-    public long FrameCount => Volatile.Read(ref _frameCount);
-    public DateTime LastFrameUtc => new(Volatile.Read(ref _lastFrameTicksUtc), DateTimeKind.Utc);
+    public long Version => _frame.Version;
+    public long FrameCount => _frame.Version;
+    public DateTime LastFrameUtc => _frame.LastFrameUtc;
 
     public void Start(string host, int port, string username, string password, string domain,
                       IReadOnlyList<MonitorLayout> monitors, int logLevel, QualitySettings quality,
@@ -192,72 +185,28 @@ internal sealed class WpfSession : IDisposable
     /// </summary>
     public WriteableBitmap? UpdateBitmap()
     {
-        lock (_sync)
-        {
-            var w = _desktopWidth;
-            var h = _desktopHeight;
-            if (w <= 0 || h <= 0)
-                return null;
-
-            if (_bitmap is null || _bitmap.PixelWidth != w || _bitmap.PixelHeight != h)
-            {
-                _bitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
-                _pending.Clear();
-                _bitmap.WritePixels(new Int32Rect(0, 0, w, h), _pixels, w * 4, 0);
-                return _bitmap;
-            }
-
-            if (_pending.Count == 0)
-                return _bitmap;
-
-            long area = 0;
-            foreach (var r in _pending)
-                area += (long)r.Width * r.Height;
-
-            if (_pending.Count > 200)
-                Log.WriteRaw("WARN", $"render backlog: {_pending.Count} dirty rects pending");
-
-            // many/large rects: one full copy is cheaper than N WritePixels calls
-            if (_pending.Count > 24 || area > (long)w * h / 2)
-            {
-                _pending.Clear();
-                _bitmap.WritePixels(new Int32Rect(0, 0, w, h), _pixels, w * 4, 0);
-                return _bitmap;
-            }
-
-            foreach (var rect in _pending)
-            {
-                var clipped = Clip(rect, w, h);
-                if (clipped.Width > 0 && clipped.Height > 0)
-                {
-                    // source stride stays the full desktop width, offset points at the rect origin
-                    _bitmap.WritePixels(clipped, _pixels, w * 4, clipped.Y * w * 4 + clipped.X * 4);
-                }
-            }
-            _pending.Clear();
-            return _bitmap;
-        }
+        _frame.Update(this);
+        return _frame.Width > 0 ? _bitmap : null;
     }
 
-    private static Int32Rect Clip(Int32Rect r, int width, int height)
+    void IFrameTarget.Resize(int width, int height) =>
+        _bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
+
+    void IFrameTarget.WriteDirty(byte[] pixels, int stride, DirtyRect rect)
     {
-        var x0 = Math.Max(0, r.X);
-        var y0 = Math.Max(0, r.Y);
-        var x1 = Math.Min(width, r.X + r.Width);
-        var y1 = Math.Min(height, r.Y + r.Height);
-        return x1 <= x0 || y1 <= y0 ? Int32Rect.Empty : new Int32Rect(x0, y0, x1 - x0, y1 - y0);
+        var bitmap = _bitmap;
+        if (bitmap is null || rect.IsEmpty)
+            return;
+
+        // source stride stays the full desktop width, offset points at the rect origin
+        bitmap.WritePixels(new Int32Rect(rect.X, rect.Y, rect.Width, rect.Height),
+                           pixels, stride, rect.Y * stride + rect.X * 4);
     }
 
     /// <summary>Saves the current desktop framebuffer as PNG (UI thread).</summary>
-    public bool SaveDesktopPng(string path)
-    {
-        lock (_sync)
+    public bool SaveDesktopPng(string path) =>
+        _frame.ReadPixels((pixels, w, h) =>
         {
-            var w = _desktopWidth;
-            var h = _desktopHeight;
-            if (w <= 0 || h <= 0)
-                return false;
-
             using var bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb);
             var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly,
                                     System.Drawing.Imaging.PixelFormat.Format32bppRgb);
@@ -265,7 +214,7 @@ internal sealed class WpfSession : IDisposable
             {
                 unsafe
                 {
-                    fixed (byte* src = _pixels)
+                    fixed (byte* src = pixels)
                     {
                         for (var row = 0; row < h; row++)
                             Buffer.MemoryCopy(src + (long)row * w * 4,
@@ -280,8 +229,7 @@ internal sealed class WpfSession : IDisposable
             }
             bmp.Save(path, ImageFormat.Png);
             return true;
-        }
-    }
+        });
 
     // ------------------------------------------------------------------
     // native callbacks (RDP thread) — plain memory only
@@ -406,118 +354,36 @@ internal sealed class WpfSession : IDisposable
     {
         if (width <= 0 || height <= 0)
             return;
+        if (width == _frame.Width && height == _frame.Height)
+            return;
 
-        lock (_sync)
-        {
-            if (width == _desktopWidth && height == _desktopHeight)
-                return;
-
-            var oldW = _desktopWidth;
-            var oldH = _desktopHeight;
-            var newPixels = new byte[(long)width * height * 4];
-            if (oldW > 0 && oldH > 0 && _pixels.Length > 0)
-            {
-                // preserve the overlapping top-left area
-                var copyW = Math.Min(oldW, width);
-                var copyH = Math.Min(oldH, height);
-                for (var row = 0; row < copyH; row++)
-                    Buffer.BlockCopy(_pixels, row * oldW * 4, newPixels, row * width * 4, copyW * 4);
-            }
-
-            _pixels = newPixels;
-            Volatile.Write(ref _desktopWidth, width);
-            Volatile.Write(ref _desktopHeight, height);
-            _pending.Clear();
-            _pending.Add(new Int32Rect(0, 0, width, height));
-        }
+        _frame.SetSize(width, height);
         DesktopResized?.Invoke(width, height);
     }
 
-    internal unsafe void CopyFrame(nint buffer, int stride, int x, int y, int w, int h)
+    internal void CopyFrame(nint buffer, int stride, int x, int y, int w, int h)
     {
-        if (w <= 0 || h <= 0 || stride <= 0 || buffer == nint.Zero)
+        var copied = _frame.CopyFrame(buffer, stride, x, y, w, h);
+        if (copied is not { } rect)
             return;
 
-        lock (_sync)
+        if (Interlocked.Increment(ref _loggedFrames) <= 20)
+            Log.WriteRaw("DEBUG", $"frame rect={x},{y} {w}x{h} stride={stride} desktop={_frame.Width}x{_frame.Height} copy={rect.Width}x{rect.Height}");
+
+        var now = Environment.TickCount64;
+        var inputTick = Interlocked.Exchange(ref _pendingInputTick, 0);
+        if (inputTick != 0)
         {
-            var dw = _desktopWidth;
-            var dh = _desktopHeight;
-
-            // desktop grew beyond our buffer: reallocate preserving content
-            if (x + w > dw || y + h > dh)
-            {
-                var nw = Math.Max(dw, x + w);
-                var nh = Math.Max(dh, y + h);
-                var grown = new byte[(long)nw * nh * 4];
-                for (var row = 0; row < dh; row++)
-                    Buffer.BlockCopy(_pixels, row * dw * 4, grown, row * nw * 4, dw * 4);
-                _pixels = grown;
-                dw = nw;
-                dh = nh;
-                Volatile.Write(ref _desktopWidth, dw);
-                Volatile.Write(ref _desktopHeight, dh);
-                Task.Run(() => DesktopResized?.Invoke(dw, dh));
-            }
-
-            // clamp to the buffer
-            var x0 = Math.Max(0, x);
-            var y0 = Math.Max(0, y);
-            var x1 = Math.Min(dw, x + w);
-            var y1 = Math.Min(dh, y + h);
-            if (x1 <= x0 || y1 <= y0)
-                return;
-
-            var copyW = x1 - x0;
-            var copyH = y1 - y0;
-            var rowBytes = Math.Min(copyW * 4, stride);
-
-            if (Interlocked.Increment(ref _loggedFrames) <= 20)
-                Log.WriteRaw("DEBUG", $"frame rect={x},{y} {w}x{h} stride={stride} desktop={dw}x{dh} copy={copyW}x{copyH} rowBytes={rowBytes}");
-
-            fixed (byte* dstBase = _pixels)
-            {
-                var dst = dstBase + (long)y0 * dw * 4 + (long)x0 * 4;
-                var srcBase = (byte*)buffer;
-                // the source buffer holds the WHOLE desktop, so the region
-                // offset is absolute (y0/x0), not relative to the rect origin
-                var srcOffset = (long)y0 * stride + (long)x0 * 4;
-                for (var row = 0; row < copyH; row++)
-                    NativeBuffer.Memcpy(dst + row * dw * 4, srcBase + srcOffset + (long)row * stride,
-                                        rowBytes);
-            }
-
-            _pending.Add(new Int32Rect(x0, y0, copyW, copyH));
-            // pathological backlog (window hidden/minimised for a long time): collapse to full repaint
-            if (_pending.Count > 4096)
-            {
-                _pending.Clear();
-                _pending.Add(new Int32Rect(0, 0, dw, dh));
-            }
-            Interlocked.Increment(ref _frameCount);
-            Volatile.Write(ref _lastFrameTicksUtc, DateTime.UtcNow.Ticks);
-
-            var now = Environment.TickCount64;
-            var inputTick = Interlocked.Exchange(ref _pendingInputTick, 0);
-            if (inputTick != 0)
-            {
-                var latency = now - inputTick;
-                if (latency > 200)
-                    Log.WriteRaw("WARN", $"input->frame latency {latency} ms (rect {x0},{y0} {copyW}x{copyH})");
-                else
-                    Log.WriteRaw("DEBUG", $"input->frame latency {latency} ms");
-            }
-
-            var gap = now - _lastArrivalTick;
-            _lastArrivalTick = now;
-            if (gap > 2000)
-                Log.WriteRaw("WARN", $"frame gap {gap} ms (next rect {x0},{y0} {copyW}x{copyH})");
+            var latency = now - inputTick;
+            if (latency > 200)
+                Log.WriteRaw("WARN", $"input->frame latency {latency} ms (rect {rect.X},{rect.Y} {rect.Width}x{rect.Height})");
+            else
+                Log.WriteRaw("DEBUG", $"input->frame latency {latency} ms");
         }
-    }
-}
 
-internal static class NativeBuffer
-{
-    [DllImport("msvcrt.dll", EntryPoint = "memcpy",
-        CallingConvention = CallingConvention.Cdecl)]
-    public static unsafe extern void Memcpy(byte* dst, byte* src, int count);
+        var gap = now - _lastArrivalTick;
+        _lastArrivalTick = now;
+        if (gap > 2000)
+            Log.WriteRaw("WARN", $"frame gap {gap} ms (next rect {rect.X},{rect.Y} {rect.Width}x{rect.Height})");
+    }
 }
