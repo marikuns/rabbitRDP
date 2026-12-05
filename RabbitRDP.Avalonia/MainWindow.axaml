@@ -7,8 +7,9 @@
         Title="RabbitRDP"
         Width="900" Height="600"
         SystemDecorations="None"
-        Background="{DynamicResource Bg}">
-  <Border Classes="windowFrame" CornerRadius="8" Margin="8">
+        Background="Transparent"
+        TransparencyLevelHint="Transparent">
+  <Border x:Name="Frame" Classes="windowFrame" CornerRadius="8" Margin="12">
     <Grid RowDefinitions="Auto,*">
       <controls:ChromeHeader Grid.Row="0" Title="RabbitRDP — тема Avalonia" Subtitle="Avalonia" />
 
