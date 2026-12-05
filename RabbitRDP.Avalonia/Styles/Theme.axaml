@@ -46,7 +46,7 @@
                   CornerRadius="7"
                   Background="{TemplateBinding Background}"
                   Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -77,7 +77,7 @@
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
                   Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -105,7 +105,7 @@
                   CornerRadius="7"
                   Background="{TemplateBinding Background}"
                   Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}"
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}"
                               ContentTemplate="{TemplateBinding ContentTemplate}"
                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                               VerticalAlignment="Center" />
@@ -140,7 +140,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Border Name="Bd" CornerRadius="7" Background="{TemplateBinding Background}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -184,7 +184,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Border Name="Bd" Background="{TemplateBinding Background}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -205,7 +205,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Border Name="Bd" Background="{TemplateBinding Background}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -233,7 +233,7 @@
         <ControlTemplate>
           <Border Name="Bd" CornerRadius="4" Background="{TemplateBinding Background}"
                   Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -255,7 +255,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Border Name="Chrome" Background="{TemplateBinding Background}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -279,7 +279,7 @@
       <Setter Property="Template">
         <ControlTemplate>
           <Border Name="Chrome" Background="{TemplateBinding Background}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -307,7 +307,7 @@
         <ControlTemplate>
           <Grid>
             <Border Name="Bd" CornerRadius="8" Background="Transparent" Padding="{TemplateBinding Padding}">
-              <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+              <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Left" VerticalAlignment="Center" />
             </Border>
             <Border Name="Bar" Width="3" Height="16" HorizontalAlignment="Left" CornerRadius="2"
                     Background="{StaticResource Accent}" IsVisible="False" />
@@ -347,7 +347,7 @@
                   BorderBrush="Transparent"
                   BorderThickness="1"
                   Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>
         </ControlTemplate>
       </Setter>
@@ -400,7 +400,7 @@
                     StrokeJoin="Round"
                     IsVisible="False" />
             </Border>
-            <ContentPresenter Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"
                               Content="{TemplateBinding Content}"
                               ContentTemplate="{TemplateBinding ContentTemplate}" />
           </Grid>
@@ -433,7 +433,7 @@
                        Stroke="{StaticResource Border}" StrokeThickness="1" />
               <Ellipse Name="Dot" Width="8" Height="8" Fill="{StaticResource Accent}" IsVisible="False" />
             </Grid>
-            <ContentPresenter Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Grid.Column="1" Margin="9,0,0,0" VerticalAlignment="Center"
                               Content="{TemplateBinding Content}"
                               ContentTemplate="{TemplateBinding ContentTemplate}" />
           </Grid>
@@ -466,7 +466,7 @@
         <ControlTemplate>
           <Border Name="Bd" CornerRadius="9" Background="Transparent"
                   BorderBrush="Transparent" BorderThickness="1" Padding="10,9">
-            <ContentPresenter Content="{TemplateBinding Content}"
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}"
                               ContentTemplate="{TemplateBinding ContentTemplate}" />
           </Border>
         </ControlTemplate>
@@ -540,7 +540,7 @@
                   BorderBrush="{TemplateBinding BorderBrush}"
                   BorderThickness="{TemplateBinding BorderThickness}"
                   Padding="{TemplateBinding Padding}">
-            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
           </Border>
         </ControlTemplate>
       </Setter>
