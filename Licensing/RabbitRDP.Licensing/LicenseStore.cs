@@ -1,21 +1,40 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 namespace RabbitRDP.Licensing;
 
-/// <summary>Persists the signed key under LocalAppData using DPAPI (CurrentUser).</summary>
+/// <summary>
+/// Persists the signed key in the per-user data directory using the
+/// cross-platform AES-GCM protector. Blobs written by older Windows builds with
+/// DPAPI are read once and rewritten in the new format.
+/// </summary>
 public sealed class LicenseStore
 {
-    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("RabbitRDP.License.v2.Store");
-    private readonly string _filePath;
+    private const string FileName = "license.bin";
+    private const string KeyFileName = "license.key";
 
-    public LicenseStore(string? directory = null)
+    private readonly string _filePath;
+    private readonly string? _keyPath;
+    private readonly ILicenseProtector _protector;
+
+    public LicenseStore(string? directory = null, ILicenseProtector? protector = null)
     {
         var baseDir = directory ??
-                      Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                      Path.Combine(
+                          Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                           "RabbitRDP");
-        _filePath = Path.Combine(baseDir, "license.bin");
+
+        _filePath = Path.Combine(baseDir, FileName);
+
+        if (protector is null)
+        {
+            _keyPath = Path.Combine(baseDir, KeyFileName);
+            _protector = new AesGcmLicenseProtector(_keyPath);
+        }
+        else
+        {
+            _protector = protector;
+        }
     }
 
     public string FilePath => _filePath;
@@ -27,8 +46,24 @@ public sealed class LicenseStore
             if (!File.Exists(_filePath))
                 return null;
 
-            var encrypted = File.ReadAllBytes(_filePath);
-            return Decrypt(encrypted);
+            var stored = File.ReadAllBytes(_filePath);
+            var plain = _protector.Unprotect(stored);
+            var migrated = plain is null;
+            plain ??= DpapiLegacy.TryUnprotect(stored);
+            if (plain is null)
+                return null;
+
+            try
+            {
+                var license = JsonSerializer.Deserialize<StoredLicense>(plain, LicenseJson.Options);
+                if (license is not null && migrated)
+                    Save(license);
+                return license;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plain);
+            }
         }
         catch
         {
@@ -39,11 +74,11 @@ public sealed class LicenseStore
     public void Save(StoredLicense state)
     {
         ArgumentNullException.ThrowIfNull(state);
+
         var json = JsonSerializer.SerializeToUtf8Bytes(state, LicenseJson.Options);
         try
         {
-            var encrypted = ProtectedData.Protect(json, Entropy, DataProtectionScope.CurrentUser);
-            WriteFile(encrypted);
+            WriteFile(_protector.Protect(json));
         }
         finally
         {
@@ -53,44 +88,31 @@ public sealed class LicenseStore
 
     public void Clear()
     {
-        try
-        {
-            if (File.Exists(_filePath))
-                File.Delete(_filePath);
-        }
-        catch
-        {
-            // Best effort.
-        }
+        TryDelete(_filePath);
+        if (_keyPath is not null)
+            TryDelete(_keyPath);
     }
 
     private void WriteFile(byte[] encrypted)
     {
         var directory = Path.GetDirectoryName(_filePath)!;
         Directory.CreateDirectory(directory);
+
         var temp = _filePath + ".tmp";
         File.WriteAllBytes(temp, encrypted);
         File.Move(temp, _filePath, overwrite: true);
     }
 
-    private static StoredLicense? Decrypt(byte[] encrypted)
+    private static void TryDelete(string path)
     {
-        byte[]? plain = null;
         try
         {
-            if (!OperatingSystem.IsWindows())
-                return null;
-            plain = ProtectedData.Unprotect(encrypted, Entropy, DataProtectionScope.CurrentUser);
-            return JsonSerializer.Deserialize<StoredLicense>(plain, LicenseJson.Options);
+            if (File.Exists(path))
+                File.Delete(path);
         }
         catch
         {
-            return null;
-        }
-        finally
-        {
-            if (plain is not null)
-                CryptographicOperations.ZeroMemory(plain);
+            // Best effort.
         }
     }
 }
