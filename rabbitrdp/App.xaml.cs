@@ -37,7 +37,7 @@ public partial class App : Application
         {
             try { File.Copy(examplePath, configPath); } catch { /* ignore */ }
         }
-        var (root, profile, monitors) = ConfigLoader.Load(configPath);
+        var (root, profile, monitors) = ConfigLoader.Load(configPath, LocalScreens.Capture());
 
         Log.Init("rabbitrdp");
         Loc.Initialize(root.Language);

@@ -41,6 +41,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\RabbitRDP.Core\RabbitRDP.Core.csproj" />
     <ProjectReference Include="..\Licensing\RabbitRDP.Licensing\RabbitRDP.Licensing.csproj" />
   </ItemGroup>
 

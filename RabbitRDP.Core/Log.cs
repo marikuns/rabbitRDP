@@ -1,7 +1,7 @@
 ﻿namespace Rdp.Shared;
 
 /// <summary>Session log: file next to the exe (logs\{prefix}-*.log).</summary>
-internal static class Log
+public static class Log
 {
     private static readonly object Sync = new();
     private static string? _path;

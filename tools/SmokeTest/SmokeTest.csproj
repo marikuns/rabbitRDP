@@ -8,7 +8,7 @@
     <AssemblyName>SmokeTest</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\..\rabbitrdp\Shared\Native.cs" Link="Native.cs" />
+    <ProjectReference Include="..\..\RabbitRDP.Core\RabbitRDP.Core.csproj" />
     <None Include="..\..\native\out\build\x64\Release\*.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

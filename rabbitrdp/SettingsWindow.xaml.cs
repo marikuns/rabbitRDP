@@ -585,7 +585,7 @@ internal sealed partial class SettingsWindow : Window
         var colorRow = new StackPanel { Orientation = Orientation.Horizontal };
         _borderColor.TextChanged += (_, _) =>
             _colorSwatch.Background = new SolidColorBrush(
-                ConfigLoader.ParseColor(_borderColor.Text, Colors.Red));
+                ConfigLoader.ParseColor(_borderColor.Text, RgbColor.FromArgb(0xFFFF0000)).ToMediaColor());
         var pick = new Button
         {
             Content = "…",
@@ -957,7 +957,7 @@ internal sealed partial class SettingsWindow : Window
 
     private void PickColor()
     {
-        var current = ConfigLoader.ParseColor(_borderColor.Text, Colors.Red);
+        var current = ConfigLoader.ParseColor(_borderColor.Text, RgbColor.FromArgb(0xFFFF0000)).ToMediaColor();
         if (ColorPickerWindow.Pick(this, current) is { } color)
             _borderColor.Text = $"#{color.R:X2}{color.G:X2}{color.B:X2}";
     }
@@ -991,7 +991,7 @@ internal sealed partial class SettingsWindow : Window
         _borderOverlay.IsChecked = cfg.BorderOverlay;
         _borderColor.Text = cfg.BorderColor;
         _colorSwatch.Background = new SolidColorBrush(
-            ConfigLoader.ParseColor(cfg.BorderColor, Colors.Red));
+            ConfigLoader.ParseColor(cfg.BorderColor, RgbColor.FromArgb(0xFFFF0000)).ToMediaColor());
         _borderThickness.Text = Math.Clamp(cfg.BorderThickness, 1, 16).ToString();
         _watermark.Text = cfg.WatermarkText;
         _mic.IsChecked = cfg.Microphone;

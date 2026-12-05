@@ -59,7 +59,6 @@ Console.WriteLine($"srdp_start -> {rc}");
 if (rc != 0) return 1;
 
 var deadline = DateTime.UtcNow.AddSeconds(seconds);
-var frames = 0;
 var mouseTests = 0;
 while (DateTime.UtcNow < deadline)
 {

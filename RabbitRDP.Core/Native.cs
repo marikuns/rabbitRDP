@@ -3,7 +3,7 @@
 namespace Rdp.Shared;
 
 /// <summary>P/Invoke bindings to superrdp_shim.dll (native RDP engine).</summary>
-internal static class Native
+public static class Native
 {
     private const string Lib = "superrdp_shim";
 
@@ -100,7 +100,7 @@ internal static class Native
 }
 
 /// <summary>RDP pointer flags (see the RDP input constants).</summary>
-internal static class PtrFlags
+public static class PtrFlags
 {
     public const ushort Down = 0x8000;
     public const ushort WheelNegative = 0x0100;
@@ -112,7 +112,7 @@ internal static class PtrFlags
     public const ushort MiddleButton = 0x4000;
 }
 
-internal static class KbdFlags
+public static class KbdFlags
 {
     public const ushort Down = 0x0000;     // key press (KBD_FLAGS_DOWN only marks auto-repeat)
     public const ushort Extended = 0x0100; // E0 prefix (KBD_FLAGS_EXTENDED)
@@ -121,7 +121,7 @@ internal static class KbdFlags
 }
 
 /// <summary>Kinds reported by the native pointer callback (see srdp_cursor_cb).</summary>
-internal static class CursorKind
+public static class CursorKind
 {
     public const int Hidden = 0;  // server declared SYSPTR_NULL
     public const int Default = 1; // server declared the default arrow / shape unavailable
@@ -129,7 +129,7 @@ internal static class CursorKind
 }
 
 /// <summary>Data for a changed server certificate (see srdp_cert_cb).</summary>
-internal sealed record CertificateInfo(
+public sealed record CertificateInfo(
     string Host,
     int Port,
     string Subject,
@@ -143,7 +143,7 @@ internal sealed record CertificateInfo(
 }
 
 /// <summary>Answer to a changed certificate; values match the native return codes.</summary>
-internal enum CertificateDecision
+public enum CertificateDecision
 {
     Reject = 0,
     Trust = 1,

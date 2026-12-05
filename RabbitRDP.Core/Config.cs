@@ -1,7 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Windows.Forms;
-using System.Windows.Media;
 
 namespace RabbitRDP;
 
@@ -124,6 +122,10 @@ public sealed class ConnectionProfile
 
     /// <summary>Last known monitor-window geometry, one entry per remote monitor.</summary>
     public List<WindowLayoutState>? WindowLayouts { get; set; }
+
+    /// <summary>Fields written by other versions/clients; kept verbatim on save.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtraFields { get; set; }
 }
 
 /// <summary>config.json root: the saved machines + which one was used last.</summary>
@@ -143,6 +145,10 @@ public sealed class AppConfig
     /// <summary>Master-password KDF parameters and verifier (no secrets).</summary>
     public VaultConfig? Vault { get; set; }
     public List<ConnectionProfile> Connections { get; set; } = new();
+
+    /// <summary>Fields written by other versions/clients; kept verbatim on save.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtraFields { get; set; }
 }
 
 public static class ConfigLoader
@@ -219,23 +225,10 @@ public static class ConfigLoader
     }
 
     /// <summary>"#RRGGBB" / "#AARRGGBB" / named color; falls back on parse errors.</summary>
-    public static Color ParseColor(string? text, Color fallback)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return fallback;
-        try
-        {
-            if (ColorConverter.ConvertFromString(text.Trim()) is Color c)
-                return c;
-        }
-        catch
-        {
-            // fall through
-        }
-        return fallback;
-    }
+    public static RgbColor ParseColor(string? text, RgbColor fallback) => RgbColor.Parse(text, fallback);
 
-    public static (AppConfig root, ConnectionProfile? selected, List<MonitorLayout> monitors) Load(string path)
+    public static (AppConfig root, ConnectionProfile? selected, List<MonitorLayout> monitors) Load(
+        string path, IReadOnlyList<MonitorLayout>? localMonitors = null)
     {
         var root = new AppConfig();
         var raw = "";
@@ -307,7 +300,7 @@ public static class ConfigLoader
             root.LastConnection = selected.Name;
         }
 
-        return (root, selected, ResolveLayout(selected));
+        return (root, selected, ResolveLayout(selected, localMonitors));
     }
 
     public static void Save(string path, AppConfig root)
@@ -494,7 +487,8 @@ public static class ConfigLoader
 
     // ------------------------------------------------------------------
 
-    public static List<MonitorLayout> ResolveLayout(ConnectionProfile? cfg)
+    public static List<MonitorLayout> ResolveLayout(ConnectionProfile? cfg,
+                                                    IReadOnlyList<MonitorLayout>? localMonitors = null)
     {
         if (cfg is not null
             && string.Equals(cfg.MonitorsMode, "custom", StringComparison.OrdinalIgnoreCase)
@@ -505,22 +499,10 @@ public static class ConfigLoader
                 return list;
         }
 
-        // auto: mirror local monitors (clamped to the engine 16-monitor limit)
-        var screens = Screen.AllScreens;
-        var result = new List<MonitorLayout>(Math.Min(screens.Length, 16));
-        var virtualBounds = SystemInformation.VirtualScreen;
-        for (var i = 0; i < screens.Length && result.Count < 16; i++)
-        {
-            var b = screens[i].Bounds;
-            result.Add(new MonitorLayout
-            {
-                X = b.X - virtualBounds.X,
-                Y = b.Y - virtualBounds.Y,
-                Width = b.Width,
-                Height = b.Height,
-                Primary = screens[i].Primary,
-            });
-        }
+        // auto: mirror the local monitors (clamped to the engine 16-monitor limit)
+        var result = localMonitors is { Count: > 0 }
+            ? NormalizeLayout(localMonitors)
+            : new List<MonitorLayout>();
         if (result.Count == 0)
             result.Add(new MonitorLayout(0, 0, 1280, 720, true));
         return result;

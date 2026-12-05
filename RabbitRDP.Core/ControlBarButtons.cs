@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -20,7 +20,7 @@ public sealed class ControlBarButtonState
 }
 
 /// <summary>Stable definition of a control-bar button.</summary>
-internal sealed record ControlBarButtonDefinition(
+public sealed record ControlBarButtonDefinition(
     string Id,
     string LabelKey,
     bool AlwaysVisible = false)
@@ -31,7 +31,7 @@ internal sealed record ControlBarButtonDefinition(
 /// <summary>
 /// Catalog and normalization for the global control-bar button order/visibility.
 /// </summary>
-internal static class ControlBarButtonCatalog
+public static class ControlBarButtonCatalog
 {
     public const string Connections = "connections";
     public const string Settings = "settings";

@@ -79,7 +79,7 @@ internal sealed class WpfAppController
     public void ApplyLive(ConnectionProfile cfg)
     {
         var stretch = string.Equals(cfg.FitMode, "stretch", StringComparison.OrdinalIgnoreCase);
-        var borderColor = ConfigLoader.ParseColor(cfg.BorderColor, ColorFromHex(0xFFFF3B30));
+        var borderColor = ConfigLoader.ParseColor(cfg.BorderColor, RgbColor.FromArgb(0xFFFF3B30)).ToMediaColor();
         foreach (var w in _windows.Where(w => w.IsLoaded))
         {
             w.SetFitMode(stretch);
@@ -95,10 +95,6 @@ internal sealed class WpfAppController
         if (_debugWindow is { IsLoaded: true })
             _debugWindow.Visibility = Root.DebugPreview ? Visibility.Visible : Visibility.Collapsed;
     }
-
-    private static System.Windows.Media.Color ColorFromHex(uint argb) =>
-        System.Windows.Media.Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16),
-                                            (byte)(argb >> 8), (byte)argb);
 
     /// <summary>
     /// Applies a settings edit to a saved profile. The active profile also updates
@@ -272,7 +268,7 @@ internal sealed class WpfAppController
         SaveRoot();
 
         Config = cfg;
-        Monitors = ConfigLoader.ResolveLayout(cfg);
+        Monitors = ConfigLoader.ResolveLayout(cfg, LocalScreens.Capture());
         IsReconnecting = true;
         try
         {
@@ -372,7 +368,7 @@ internal sealed class WpfAppController
         var cfg = Config;
         var stretch = string.Equals(cfg.FitMode, "stretch", StringComparison.OrdinalIgnoreCase);
         var profileName = ConfigLoader.DisplayName(cfg);
-        var borderColor = ConfigLoader.ParseColor(cfg.BorderColor, ColorFromHex(0xFFFF3B30));
+        var borderColor = ConfigLoader.ParseColor(cfg.BorderColor, RgbColor.FromArgb(0xFFFF3B30)).ToMediaColor();
         var quality = QualitySettings.FromProfile(cfg);
         var monitors = Monitors;
 
