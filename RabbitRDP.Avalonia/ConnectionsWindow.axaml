@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:RabbitRDP.Avalonia"
         xmlns:controls="clr-namespace:RabbitRDP.Avalonia.Controls"
@@ -10,7 +10,7 @@
         Background="Transparent"
         TransparencyLevelHint="Transparent"
         WindowStartupLocation="CenterScreen">
-  <Border x:Name="Frame" Classes="windowFrame" Margin="12">
+  <Border x:Name="Frame" Classes="windowFrame">
     <Grid RowDefinitions="Auto,*">
       <controls:ChromeHeader Grid.Row="0" x:Name="Header" Title="Подключения" />
 

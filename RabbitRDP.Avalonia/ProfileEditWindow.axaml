@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui"
+﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:RabbitRDP.Avalonia.Controls"
         x:Class="RabbitRDP.Avalonia.ProfileEditWindow"
@@ -9,7 +9,7 @@
         TransparencyLevelHint="Transparent"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
-  <Border x:Name="Frame" Classes="windowFrame" Margin="12">
+  <Border x:Name="Frame" Classes="windowFrame">
     <Grid RowDefinitions="Auto,Auto,Auto">
       <controls:ChromeHeader Grid.Row="0" x:Name="Header" Title="Машина" />
 
