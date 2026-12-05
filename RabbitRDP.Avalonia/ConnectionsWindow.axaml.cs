@@ -252,8 +252,8 @@ public sealed partial class ConnectionsWindow : Window
         }
 
         _controller.SetActive(profile);
-        await MessageWindow.InfoAsync(this, "RabbitRDP",
-            "Машина выбрана. Запуск RDP-сессии появится на следующем этапе.");
+        Close();
+        _controller.Connect(profile);
     }
 
     private async void Add_Click(object? sender, RoutedEventArgs e) =>

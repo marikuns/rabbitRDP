@@ -154,6 +154,8 @@ public sealed partial class GlobalSettingsWindow : Window
         _controller.Root.DebugPreview = DebugPreviewCheck.IsChecked == true;
         _controller.Root.ControlBarButtons = ControlBarButtonCatalog.Normalize(_buttons);
         _controller.SaveRoot();
+        _controller.ApplyControlBarButtons();
+        _controller.ApplyDebugPreview(_controller.Root.DebugPreview);
 
         Log.WriteRaw("INFO",
             $"global settings: autoConnectLast={_controller.Root.AutoConnectLast}, " +

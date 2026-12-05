@@ -460,8 +460,11 @@ internal sealed class WpfAppController
             try
             {
                 if (window.ShowDialog() != true)
-                    return CertificateDecision.Reject;
-                return window.TrustOnce ? CertificateDecision.TrustOnce : CertificateDecision.Trust;
+                    return Task.FromResult(CertificateDecision.Reject);
+                var decision = window.TrustOnce
+                    ? CertificateDecision.TrustOnce
+                    : CertificateDecision.Trust;
+                return Task.FromResult(decision);
             }
             finally
             {

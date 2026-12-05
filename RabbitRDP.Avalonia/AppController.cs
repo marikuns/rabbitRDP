@@ -1,39 +1,108 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using RabbitRDP.Licensing;
+using Rdp.Shared;
 
 namespace RabbitRDP.Avalonia;
 
 /// <summary>
-/// Minimal shared state for the connection manager. Session orchestration
-/// (monitor windows, rendering) is added with the session port.
+/// Owns the session, the monitor windows and the debug preview; supports
+/// reconnecting with a new configuration (layout/audio changes need it) and
+/// switching between saved connection profiles.
 /// </summary>
 public sealed class AppController
 {
     private readonly string _configPath;
 
+    /// <summary>All saved machines (config.json root).</summary>
+    public AppConfig Root { get; }
+
+    /// <summary>The profile currently in use (or to be used on Start).</summary>
+    public ConnectionProfile Config { get; private set; }
+
+    public List<MonitorLayout> Monitors { get; private set; } = new();
+    internal RdpSession Session { get; private set; } = new();
+
+    private List<MonitorWindow> _windows = new();
+    private DebugPreviewWindow? _debugWindow;
+    private CertificateWindow? _certificateWindow;
+
+    public IReadOnlyList<MonitorWindow> Windows => _windows;
+
+    public event Action? ProfilesChanged;
+    public event Action? WindowsChanged;
+    public event Action? Disconnected;
+
+    private readonly DispatcherTimer _layoutSaveTimer;
+
+    /// <summary>True while tearing down + recreating windows (suppresses "app exit" logic).</summary>
+    public volatile bool IsReconnecting;
+
+    /// <summary>
+    /// Set after a monitor-layout change that the user postponed: the next
+    /// reconnect must restart the session instead of using the soft reconnect
+    /// cookie, otherwise the new layout would not be applied.
+    /// </summary>
+    private bool _pendingFullRestart;
+
+    private static readonly TimeSpan ReconnectCooldown = TimeSpan.FromSeconds(2);
+    private DateTime _lastFullReconnectUtc = DateTime.MinValue;
+    private DispatcherTimer? _deferredReconnect;
+    private ConnectionProfile? _deferredReconnectProfile;
+
     public AppController(string configPath)
     {
         _configPath = configPath;
-        var (root, selected, _) = ConfigLoader.Load(configPath);
+        var (root, selected, monitors) = ConfigLoader.Load(configPath);
         Root = root;
         Config = selected ?? new ConnectionProfile();
+        Monitors = monitors;
+
+        // debounce: moving/resizing windows writes config.json at most ~1/s
+        _layoutSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        _layoutSaveTimer.Tick += (_, _) =>
+        {
+            _layoutSaveTimer.Stop();
+            CaptureWindowLayouts();
+            SaveRoot();
+        };
     }
 
-    public AppConfig Root { get; }
+    public bool Connected => Session.IsConnected;
 
-    public ConnectionProfile Config { get; private set; }
-
-    public event Action? ProfilesChanged;
-
-    public void SaveRoot() => ConfigLoader.Save(_configPath, Root);
+    public void SaveRoot()
+    {
+        try
+        {
+            ConfigLoader.Save(_configPath, Root);
+            Log.WriteRaw("INFO", $"config saved: {_configPath}");
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"config save failed: {ex.Message}");
+        }
+    }
 
     public void SaveConfig()
     {
-        Root.LastConnection = Config.Name;
-        Root.LastConnectionId = Config.Id;
-        ConfigLoader.Save(_configPath, Root);
+        try
+        {
+            ConfigLoader.Upsert(Root, Config);
+            ConfigLoader.Save(_configPath, Root);
+            Log.WriteRaw("INFO", $"config saved: {_configPath}");
+            ProfilesChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"config save failed: {ex.Message}");
+        }
     }
 
     public void SetActive(ConnectionProfile profile)
@@ -44,32 +113,594 @@ public sealed class AppController
 
     public void NotifyProfilesChanged() => ProfilesChanged?.Invoke();
 
-    /// <summary>Inserts or replaces a profile and persists the configuration.</summary>
+    /// <summary>Live settings (no reconnect needed): fit mode, overlay, debug preview.</summary>
+    public void ApplyLive(ConnectionProfile cfg)
+    {
+        var stretch = string.Equals(cfg.FitMode, "stretch", StringComparison.OrdinalIgnoreCase);
+        var borderColor = ConfigLoader.ParseColor(cfg.BorderColor, RgbColor.FromArgb(0xFFFF3B30));
+        foreach (var w in _windows.Where(w => w.IsWindowShown))
+        {
+            w.SetFitMode(stretch);
+            w.SetOverlay(cfg.BorderOverlay, borderColor, cfg.BorderThickness, cfg.WatermarkText);
+            w.SetRemoteCursor(cfg.RemoteCursor);
+            w.SetRendering(cfg.MaxFps, cfg.ScalingQuality);
+        }
+        Config.FitMode = stretch ? "stretch" : "contain";
+        Config.BorderOverlay = cfg.BorderOverlay;
+        Config.BorderColor = cfg.BorderColor;
+        Config.BorderThickness = cfg.BorderThickness;
+        Config.WatermarkText = cfg.WatermarkText;
+        if (_debugWindow is { IsVisible: true })
+            _debugWindow.IsVisible = Root.DebugPreview;
+    }
+
+    /// <summary>
+    /// Inserts or replaces a profile and persists the configuration. The active
+    /// profile also updates the live client-side settings.
+    /// </summary>
     public void ApplyProfile(ConnectionProfile profile, bool makeActive)
     {
-        var index = Root.Connections.FindIndex(p =>
-            string.Equals(p.Id, profile.Id, StringComparison.Ordinal));
-        if (index >= 0)
-            Root.Connections[index] = profile;
-        else
-            Root.Connections.Add(profile);
-
+        ConfigLoader.Upsert(Root, profile, makeLast: makeActive);
         if (makeActive)
         {
             Config = profile;
-            Root.LastConnection = profile.Name;
-            Root.LastConnectionId = profile.Id;
+            ApplyLive(profile);
         }
-
-        ConfigLoader.Save(_configPath, Root);
+        SaveRoot();
         NotifyProfilesChanged();
     }
 
-    /// <summary>Placeholder until the RDP session is ported.</summary>
-    public void Reconnect(ConnectionProfile profile)
+    /// <summary>Connects to a (possibly other) saved machine.</summary>
+    public void Connect(ConnectionProfile profile)
     {
-        // The session layer will restart the active session here.
+        ConfigLoader.Upsert(Root, profile);
+        Config = profile;
+        Log.WriteRaw("INFO",
+            $"connect: '{ConfigLoader.DisplayName(profile)}' ({profile.Host}:{profile.Port})");
+        if (Connected || _windows.Count > 0)
+            Reconnect(profile);
+        else
+            Start();
     }
+
+    /// <summary>Reconnect with the current profile (overlay button / panel).</summary>
+    public void ReconnectCurrent()
+    {
+        if (Session.IsConnecting)
+        {
+            Log.WriteRaw("INFO", "reconnect ignored: already connecting");
+            return;
+        }
+
+        if (_pendingFullRestart)
+        {
+            _pendingFullRestart = false;
+            Log.WriteRaw("INFO", "reconnect: full restart required (monitor layout changed)");
+            Reconnect(Config);
+            return;
+        }
+
+        SaveConfig();
+        if (Session.TrySoftReconnect())
+        {
+            Log.WriteRaw("INFO", "soft reconnect requested (session kept)");
+            return;
+        }
+
+        Log.WriteRaw("INFO", "soft reconnect unavailable; full restart");
+        Reconnect(Config);
+    }
+
+    /// <summary>Reconnect with (possibly) new config: layout, audio, credentials.</summary>
+    public void Reconnect(ConnectionProfile cfg)
+    {
+        var now = DateTime.UtcNow;
+        var elapsed = now - _lastFullReconnectUtc;
+        if (IsReconnecting || elapsed < ReconnectCooldown)
+        {
+            var remaining = IsReconnecting ? ReconnectCooldown : ReconnectCooldown - elapsed;
+            ScheduleDeferredReconnect(cfg, remaining);
+            return;
+        }
+
+        _deferredReconnect?.Stop();
+        _deferredReconnect = null;
+        _deferredReconnectProfile = null;
+        ReconnectCore(cfg);
+    }
+
+    private void ScheduleDeferredReconnect(ConnectionProfile cfg, TimeSpan delay)
+    {
+        // keep only the latest request; the timer is re-armed for the
+        // remainder of the cooldown so repeated clicks coalesce
+        _deferredReconnectProfile = cfg;
+        if (_deferredReconnect is null)
+        {
+            _deferredReconnect = new DispatcherTimer { Interval = delay };
+            _deferredReconnect.Tick += (_, _) =>
+            {
+                _deferredReconnect!.Stop();
+                _deferredReconnect = null;
+                var pending = _deferredReconnectProfile;
+                _deferredReconnectProfile = null;
+                if (pending is null)
+                    return;
+
+                Log.WriteRaw("INFO", "reconnect: cooldown elapsed, starting deferred full restart");
+                ReconnectCore(pending);
+            };
+            _deferredReconnect.Start();
+        }
+        else
+        {
+            _deferredReconnect.Interval = delay;
+        }
+
+        Log.WriteRaw("INFO",
+            $"reconnect: cooldown active, full restart deferred for {delay.TotalMilliseconds:F0} ms");
+    }
+
+    private void ReconnectCore(ConnectionProfile cfg)
+    {
+        Log.WriteRaw("INFO", "reconnect: starting");
+        _pendingFullRestart = false;
+
+        // save the current (old) profile's window geometry before switching configs
+        _layoutSaveTimer.Stop();
+        CaptureWindowLayouts();
+        SaveRoot();
+
+        Config = cfg;
+        Monitors = ConfigLoader.ResolveLayout(cfg, CaptureLocalScreens());
+        IsReconnecting = true;
+        try
+        {
+            Teardown(false, captureLayout: false);
+            Start();
+        }
+        finally
+        {
+            IsReconnecting = false;
+            _lastFullReconnectUtc = DateTime.UtcNow;
+            WindowsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Makes the remote monitor matching <paramref name="window"/> equal to its
+    /// visible image area, saves the profile and offers a full reconnect.
+    /// </summary>
+    public async void SyncMonitorToWindow(MonitorWindow window)
+    {
+        if (window.Index < 0 || window.Index >= Monitors.Count)
+        {
+            Log.WriteRaw("WARN", $"size sync ignored: no monitor for window index {window.Index}");
+            return;
+        }
+
+        var (width, height) = window.GetVisibleImageSizePixels();
+        width = MakeEven(width);
+        height = MakeEven(height);
+        if (width < MinMonitorSide || height < MinMonitorSide ||
+            width > MaxMonitorSide || height > MaxMonitorSide)
+        {
+            await MessageWindow.InfoAsync(window, "RabbitRDP",
+                $"Размер видимой области окна ({width}×{height}) вне поддерживаемых пределов " +
+                $"({MinMonitorSide}..{MaxMonitorSide}).");
+            return;
+        }
+
+        var layout = Monitors
+            .Select(m => new MonitorLayout(m.X, m.Y, m.Width, m.Height, m.Primary))
+            .ToList();
+        var current = layout[window.Index];
+        if (current.Width == width && current.Height == height)
+        {
+            await MessageWindow.InfoAsync(window, "RabbitRDP",
+                $"Монитор {window.Index + 1} уже равен видимой области окна ({width}×{height}).");
+            return;
+        }
+
+        var oldWidth = current.Width;
+        var oldHeight = current.Height;
+        current.Width = width;
+        current.Height = height;
+
+        var normalized = ConfigLoader.NormalizeLayout(layout);
+        var maxX = normalized.Max(m => m.X + m.Width);
+        var maxY = normalized.Max(m => m.Y + m.Height);
+        if (maxX > MaxVirtualDesktop || maxY > MaxVirtualDesktop)
+        {
+            await MessageWindow.InfoAsync(window, "RabbitRDP",
+                $"Раскладка {maxX}×{maxY} превышает поддерживаемый максимум " +
+                $"({MaxVirtualDesktop}×{MaxVirtualDesktop}). Размер монитора не изменён.");
+            return;
+        }
+
+        Log.WriteRaw("INFO",
+            $"monitor {window.Index + 1}: size sync {oldWidth}×{oldHeight} -> {width}×{height}");
+
+        Config.MonitorsMode = "custom";
+        Config.CustomMonitors = normalized;
+        Monitors = normalized;
+        SaveConfig();
+        _pendingFullRestart = true;
+
+        var reconnect = await MessageWindow.AskAsync(window, "RabbitRDP",
+            $"Монитор {window.Index + 1} теперь {width}×{height} — по размеру видимой области окна.\n\n" +
+            "Для применения нужна новая сессия. Переподключиться сейчас?",
+            "Переподключиться");
+        if (!reconnect)
+        {
+            Log.WriteRaw("INFO", "size sync saved; reconnect postponed");
+            return;
+        }
+
+        _pendingFullRestart = false;
+        Reconnect(Config);
+    }
+
+    private const int MinMonitorSide = 200;
+    private const int MaxMonitorSide = 8192;
+    private const int MaxVirtualDesktop = 8192;
+
+    private static int MakeEven(int value) => Math.Max(2, value & ~1);
+
+    /// <summary>Creates the session + windows and starts the RDP connection.</summary>
+    public void Start()
+    {
+        var cfg = Config;
+        var stretch = string.Equals(cfg.FitMode, "stretch", StringComparison.OrdinalIgnoreCase);
+        var profileName = ConfigLoader.DisplayName(cfg);
+        var borderColor = ConfigLoader.ParseColor(cfg.BorderColor, RgbColor.FromArgb(0xFFFF3B30));
+        var quality = QualitySettings.FromProfile(cfg);
+        var monitors = Monitors;
+
+        Session = new RdpSession();
+        Session.LogReceived += (level, message) => Log.Write(level, message);
+        Session.StateChanged += OnStateChanged;
+        ConfigureCertificatePrompt();
+
+        _windows = new List<MonitorWindow>();
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var savedLayout = cfg.WindowLayouts is { } layouts && i < layouts.Count
+                ? layouts[i]
+                : null;
+            var window = new MonitorWindow(Session, monitors[i], i, profileName,
+                                           ToggleDebug, ToggleControlBar, stretch, RevealControlBar,
+                                           ReconnectCurrent, TryMapScreenToDesktop,
+                                           ConfigLoader.ParsePanelSide(savedLayout?.PanelSide),
+                                           savedLayout?.PanelOffset ?? 0.5);
+            window.SetOverlay(cfg.BorderOverlay, borderColor, cfg.BorderThickness, cfg.WatermarkText);
+            window.SetRemoteCursor(cfg.RemoteCursor);
+            window.SetRendering(quality.MaxFps, quality.ScalingQuality);
+            window.LayoutChanged += NotifyWindowLayoutChanged;
+            _windows.Add(window);
+            Log.WriteRaw("INFO",
+                $"window for monitor {i + 1} created (fit: {(stretch ? "stretch" : "contain")})");
+        }
+
+        _debugWindow = null;
+        if (Root.DebugPreview)
+            EnsureDebugWindow(show: false);
+        if (_debugWindow is not null)
+            Log.WriteRaw("INFO", "debug preview window created");
+
+        var logLevel = Log.ParseLevel(cfg.LogLevel);
+        if ((!string.IsNullOrEmpty(cfg.PasswordEncrypted) ||
+             !string.IsNullOrEmpty(cfg.LegacyPassword)) &&
+            string.IsNullOrEmpty(cfg.Password) &&
+            !VaultSession.IsUnlocked)
+        {
+            Log.WriteRaw("WARN", "vault locked: connecting without saved password");
+        }
+        Log.WriteRaw("INFO", $"target {cfg.Host}:{cfg.Port} user='{cfg.Username}' domain='{cfg.Domain}'");
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var m = monitors[i];
+            Log.WriteRaw("INFO",
+                $"monitor[{i}]: {m.Width}x{m.Height} at {m.X},{m.Y}{(m.Primary ? " (primary)" : "")}");
+        }
+
+        Session.Start(cfg.Host, cfg.Port, cfg.Username, cfg.Password, cfg.Domain, monitors,
+                      logLevel, quality, cfg.Microphone);
+
+        ShowAll();
+        _debugWindow?.Show();
+        WindowsChanged?.Invoke();
+
+        if (cfg.DebugDump && _debugWindow is not null)
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                _debugWindow?.SaveSnapshot();
+            };
+            timer.Start();
+        }
+    }
+
+    private void ShowAll()
+    {
+        var saved = Config.WindowLayouts;
+        for (var i = 0; i < _windows.Count; i++)
+        {
+            var w = _windows[i];
+            w.Show();
+
+            var state = saved is not null && i < saved.Count ? saved[i] : null;
+            if (state is not null && IsUsableState(state))
+            {
+                w.SetWindowPixels(state.X, state.Y, state.Width, state.Height);
+                if (state.Fullscreen)
+                    w.ToggleFullscreen();
+                Log.WriteRaw("DEBUG",
+                    $"monitor {i + 1}: restored window {state.X},{state.Y} {state.Width}×{state.Height}"
+                    + (state.Fullscreen ? " (fullscreen)" : ""));
+            }
+            else
+            {
+                w.PlaceOnScreen();
+            }
+
+            w.SetAlwaysOnTop(state?.AlwaysOnTop == true);
+        }
+    }
+
+    private static bool IsUsableState(WindowLayoutState state)
+    {
+        if (state.Width < 200 || state.Height < 150)
+            return false;
+
+        var rect = new PixelRect(state.X, state.Y, state.Width, state.Height);
+        foreach (var screen in AllScreens())
+        {
+            var intersection = rect.Intersect(screen.Bounds);
+            if (intersection.Width >= 120 && intersection.Height >= 80)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Remembers the current monitor-window geometry into the active profile.</summary>
+    public void CaptureWindowLayouts()
+    {
+        if (_windows.Count == 0 || Monitors.Count == 0)
+            return;
+
+        var previous = Config.WindowLayouts;
+        var layouts = new List<WindowLayoutState>(Monitors.Count);
+        for (var i = 0; i < Monitors.Count; i++)
+        {
+            WindowLayoutState? state = null;
+            if (i < _windows.Count)
+            {
+                var w = _windows[i];
+                var rect = w.WindowedPixels;
+                if (rect.Width > 0 && rect.Height > 0)
+                {
+                    state = new WindowLayoutState
+                    {
+                        X = rect.X,
+                        Y = rect.Y,
+                        Width = rect.Width,
+                        Height = rect.Height,
+                        Fullscreen = w.IsFullscreen,
+                        AlwaysOnTop = w.IsAlwaysOnTop,
+                        PanelSide = ConfigLoader.ToConfigValue(w.PanelSide),
+                        PanelOffset = w.PanelOffset,
+                    };
+                }
+            }
+
+            if (state is null && previous is not null && i < previous.Count)
+                state = previous[i];
+
+            layouts.Add(state ?? new WindowLayoutState());
+        }
+
+        Config.WindowLayouts = layouts;
+    }
+
+    private void NotifyWindowLayoutChanged()
+    {
+        _layoutSaveTimer.Stop();
+        _layoutSaveTimer.Start();
+    }
+
+    /// <summary>
+    /// Applies the global debug-preview setting. The window is created lazily on
+    /// the next start when no session is running yet.
+    /// </summary>
+    public void ApplyDebugPreview(bool enabled)
+    {
+        Root.DebugPreview = enabled;
+        if (!enabled)
+        {
+            _debugWindow?.Close();
+            _debugWindow = null;
+            return;
+        }
+
+        if (_windows.Count == 0 && !Session.IsConnected)
+            return;
+
+        EnsureDebugWindow(show: true);
+    }
+
+    private void EnsureDebugWindow(bool show)
+    {
+        if (_debugWindow is null)
+        {
+            var window = new DebugPreviewWindow(Session, Monitors);
+            _debugWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_debugWindow, window))
+                    _debugWindow = null;
+            };
+        }
+
+        if (!show)
+            return;
+
+        _debugWindow!.IsVisible = true;
+        _debugWindow.Show();
+        _debugWindow.Activate();
+    }
+
+    public void ToggleDebug()
+    {
+        if (!Root.DebugPreview)
+        {
+            Log.WriteRaw("DEBUG", "debug preview disabled in global settings");
+            return;
+        }
+        if (_debugWindow is null)
+            return;
+        _debugWindow.IsVisible = !_debugWindow.IsVisible;
+        if (_debugWindow.IsVisible)
+            _debugWindow.Activate();
+        Log.WriteRaw("DEBUG", $"debug preview visible={_debugWindow.IsVisible}");
+    }
+
+    /// <summary>Applies the global control-bar button order/visibility to all windows.</summary>
+    public void ApplyControlBarButtons()
+    {
+        Root.ControlBarButtons = ControlBarButtonCatalog.Normalize(Root.ControlBarButtons);
+        foreach (var window in _windows)
+            window.RefreshControlBarButtons();
+    }
+
+    /// <summary>Ctrl+F10 / tray: expand all control bars, or retract them all.</summary>
+    public void ToggleControlBar(MonitorWindow? anchor)
+    {
+        var windows = _windows
+            .Where(w => w.IsVisible && w.WindowState != WindowState.Minimized)
+            .ToList();
+        var anyShown = windows.Any(w => w.IsControlBarShown);
+        foreach (var window in windows)
+        {
+            if (anyShown)
+                window.HideControlBar();
+            else
+                window.ShowControlBar();
+        }
+    }
+
+    private void RevealControlBar(MonitorWindow anchor)
+    {
+        // hovering the top edge reveals top-docked bars on every monitor window
+        foreach (var window in _windows.Where(w =>
+                     w.IsVisible && w.WindowState != WindowState.Minimized))
+            window.RevealControlBar();
+    }
+
+    public void ToggleFullscreenAll()
+    {
+        foreach (var w in _windows.Where(w => w.IsWindowShown))
+            w.ToggleFullscreen();
+    }
+
+    /// <summary>Stops the native session when the last monitor window is gone.</summary>
+    public void StopSessionIfNoWindows()
+    {
+        if (_windows.Any(w => w.IsVisible))
+            return;
+        try
+        {
+            Session.Stop();
+            Log.WriteRaw("INFO", "session stopped: no monitor windows");
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"session stop failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Maps a physical screen point to the remote desktop across all monitor
+    /// windows (used while dragging a remote window between monitors).
+    /// </summary>
+    internal bool TryMapScreenToDesktop(PixelPoint screen, out int x, out int y)
+    {
+        var best = double.MaxValue;
+        x = 0;
+        y = 0;
+        var found = false;
+        foreach (var window in _windows)
+        {
+            if (!window.IsWindowShown || !window.IsVisible)
+                continue;
+            var (distance, wx, wy) = window.MapScreenPointToDesktop(screen);
+            if (!found || distance < best)
+            {
+                best = distance;
+                x = wx;
+                y = wy;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    private void OnStateChanged(int state, string info)
+    {
+        var detail = string.IsNullOrWhiteSpace(info) ? "" : $" ({info})";
+        Log.WriteRaw(state == 2 ? "INFO" : "WARN", $"session state changed: {state}{detail}");
+        if (state is 0 or 3)
+            Disconnected?.Invoke();
+    }
+
+    // ------------------------------------------------------------------
+    // certificate prompt
+
+    private void ConfigureCertificatePrompt()
+    {
+        CertificatePrompt.Post = action =>
+        {
+            if (Application.Current is null)
+                return false;
+            Dispatcher.UIThread.Post(action);
+            return true;
+        };
+
+        CertificatePrompt.Show = async info =>
+        {
+            var owner = _windows.FirstOrDefault(w => w.IsVisible)
+                        ?? (Application.Current?.ApplicationLifetime as
+                            IClassicDesktopStyleApplicationLifetime)?.MainWindow;
+            if (owner is null)
+                return CertificateDecision.Reject;
+
+            var window = new CertificateWindow(info);
+            _certificateWindow = window;
+            try
+            {
+                return await window.ShowDialog<CertificateDecision>(owner);
+            }
+            finally
+            {
+                if (ReferenceEquals(_certificateWindow, window))
+                    _certificateWindow = null;
+            }
+        };
+
+        CertificatePrompt.CloseOpen = () =>
+        {
+            var window = _certificateWindow;
+            if (window is null)
+                return;
+            Dispatcher.UIThread.Post(window.Close);
+        };
+
+        RdpSession.CertificateConfirmation = CertificatePrompt.Ask;
+    }
+
+    // ------------------------------------------------------------------
+    // vault
 
     /// <summary>Ensures the AES-GCM vault is unlocked, prompting the user if needed.</summary>
     public async Task<bool> EnsureVaultUnlockedAsync(Window? owner)
@@ -134,5 +765,69 @@ public sealed class AppController
         }
 
         SaveRoot();
+    }
+
+    // ------------------------------------------------------------------
+    // local screens
+
+    private static IReadOnlyList<Screen> AllScreens()
+    {
+        var desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
+        var window = desktop?.Windows.FirstOrDefault();
+        return window?.Screens.All ?? Array.Empty<Screen>();
+    }
+
+    private static List<MonitorLayout> CaptureLocalScreens()
+    {
+        var screens = AllScreens();
+        var result = new List<MonitorLayout>(Math.Min(screens.Count, 16));
+        if (screens.Count == 0)
+        {
+            result.Add(new MonitorLayout(0, 0, 1920, 1080, true));
+            return result;
+        }
+
+        var minX = screens.Min(s => s.Bounds.X);
+        var minY = screens.Min(s => s.Bounds.Y);
+        foreach (var screen in screens.Take(16))
+        {
+            var b = screen.Bounds;
+            result.Add(new MonitorLayout(b.X - minX, b.Y - minY, b.Width, b.Height,
+                                         screen.IsPrimary));
+        }
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // teardown
+
+    /// <summary>Stops the session and closes the windows.</summary>
+    public void Teardown(bool closeWindows, bool captureLayout = true)
+    {
+        Log.WriteRaw("INFO", "tearing down session");
+
+        if (captureLayout)
+        {
+            // remember geometry before the windows go away
+            _layoutSaveTimer.Stop();
+            CaptureWindowLayouts();
+            SaveRoot();
+        }
+
+        try
+        {
+            Session.Stop();
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"session stop failed: {ex.Message}");
+        }
+
+        foreach (var w in _windows.ToList())
+            w.Close();
+        _windows.Clear();
+
+        _debugWindow?.Close();
+        _debugWindow = null;
     }
 }

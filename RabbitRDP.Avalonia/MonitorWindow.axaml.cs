@@ -1,0 +1,1188 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using RabbitRDP;
+using Rdp.Shared;
+using SkiaSharp;
+
+namespace RabbitRDP.Avalonia;
+
+/// <summary>Maps a physical screen point to the remote desktop (across all monitors).</summary>
+internal delegate bool ScreenToDesktopMapper(PixelPoint screen, out int x, out int y);
+
+/// <summary>
+/// Window showing one remote monitor. The shared <see cref="FrameBuffer"/> is
+/// pushed into a WriteableBitmap; each window crops its own slice of the desktop.
+/// </summary>
+public sealed partial class MonitorWindow : Window
+{
+    private const int HeaderPixels = 30;
+    private const double ResizeBorder = 6;
+
+    /// <summary>Set by the app once the controller exists.</summary>
+    internal static AppController? Controller { get; set; }
+
+    private readonly RdpSession _session;
+    private readonly PixelRect _remote; // remote monitor rect in desktop coords
+    private readonly int _index;
+    private readonly string _profileName;
+    private readonly Action? _toggleDebug;
+    private readonly Action<MonitorWindow>? _toggleControlBar;
+    private readonly Action<MonitorWindow>? _revealControlBar;
+    private readonly Action? _reconnect;
+    private readonly ScreenToDesktopMapper? _mapScreenToDesktop;
+
+    private readonly DispatcherTimer _uiTimer;
+    private bool _stretch;
+    private bool _fullscreen;
+    private bool _windowShown;
+    private bool _closing;
+    private bool _wasConnected;
+    private int _maxFps = 60;
+    private string _scalingQuality = "high";
+    private WindowPixels _savedPixels;
+    private long _lastFrameVersion = -1;
+    private WriteableBitmap? _lastBitmap;
+    private int _sourceWidth = -1, _sourceHeight = -1;
+    private int _sessionState;
+    private bool _topEdgeHoverAnnounced;
+
+    // remote cursor (shape received from the RDP server)
+    private readonly Dictionary<CursorKey, CursorCacheEntry> _cursorCache = new();
+    private CursorUpdate? _cursorUpdate;
+    private bool _remoteCursorEnabled = true;
+    private bool _cursorOverImage;
+
+    // identification overlay
+    private bool _borderOverlay;
+    private RgbColor _borderColor = RgbColor.FromArgb(0xFFFF3B30);
+    private int _borderThickness = 3;
+    private string _watermarkText = "";
+
+    private static readonly IBrush ConnectedBrush = new SolidColorBrush(Color.FromRgb(76, 217, 100));
+    private static readonly IBrush ConnectingBrush = new SolidColorBrush(Color.FromRgb(255, 204, 0));
+    private static readonly IBrush DisconnectedBrush = new SolidColorBrush(Color.FromRgb(255, 59, 48));
+
+    /// <summary>Constructor required by the Avalonia XAML loader.</summary>
+    public MonitorWindow()
+        : this(new RdpSession(), new MonitorLayout(), 0, "RabbitRDP") { }
+
+    internal MonitorWindow(RdpSession session, MonitorLayout monitor, int index, string profileName,
+                         Action? toggleDebug = null, Action<MonitorWindow>? toggleControlBar = null,
+                         bool stretch = false, Action<MonitorWindow>? revealControlBar = null,
+                         Action? reconnect = null,
+                         ScreenToDesktopMapper? mapScreenToDesktop = null,
+                         ControlBarSide panelSide = ControlBarSide.Top, double panelOffset = 0.5)
+    {
+        InitializeComponent();
+
+        _session = session;
+        _remote = new PixelRect(monitor.X, monitor.Y, monitor.Width, monitor.Height);
+        _index = index;
+        _profileName = profileName;
+        _toggleDebug = toggleDebug;
+        _toggleControlBar = toggleControlBar;
+        _revealControlBar = revealControlBar;
+        _reconnect = reconnect;
+        _mapScreenToDesktop = mapScreenToDesktop;
+        _stretch = stretch;
+        PanelSide = ConfigLoader.ParsePanelSide(ConfigLoader.ToConfigValue(panelSide));
+        PanelOffset = ConfigLoader.NormalizePanelOffset(panelOffset);
+        ControlBar.Attach(this);
+
+        Title = $"{profileName} — монитор {index + 1}";
+        TitleText.Text = $"{profileName}  ·  монитор {index + 1}  ({monitor.Width}×{monitor.Height})";
+
+        MinimizeButton.Click += (_, _) =>
+        {
+            ControlBar.HideToTail();
+            WindowState = WindowState.Minimized;
+        };
+        FullscreenButton.Click += (_, _) => ToggleFullscreen();
+        CloseButton.Click += (_, _) => Close();
+        OverlayReconnectButton.Click += (_, _) => _reconnect?.Invoke();
+        OverlayCloseButton.Click += (_, _) => Close();
+
+        ImageHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty)
+                UpdateImageLayout();
+        };
+        ImageHost.PointerExited += (_, _) =>
+        {
+            if (!_cursorOverImage)
+                return;
+            _cursorOverImage = false;
+            ApplyCursor();
+        };
+
+        // poll the session version at ~60 Hz; UpdateBitmap() pushes only dirty rects
+        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _uiTimer.Tick += (_, _) => OnFrameAvailable();
+
+        Loaded += (_, _) =>
+        {
+            _windowShown = true;
+            UpdateImageLayout();
+            _uiTimer.Start();
+            Log.WriteRaw("INFO", $"monitor {_index + 1}: window shown, size {ClientSize.Width:F0}×{ClientSize.Height:F0}");
+        };
+        Closed += (_, _) =>
+        {
+            _closing = true;
+            if (ReferenceEquals(_activeWindow, this))
+                _activeWindow = null;
+            ReleaseAllKeys();
+            _uiTimer.Stop();
+            session.DesktopResized -= OnDesktopResized;
+            session.StateChanged -= OnSessionStateChanged;
+            session.CursorChanged -= OnCursorChanged;
+            foreach (var entry in _cursorCache.Values)
+                entry.Dispose();
+            _cursorCache.Clear();
+            Log.WriteRaw("INFO", $"monitor {_index + 1}: window closed");
+        };
+
+        session.DesktopResized += OnDesktopResized;
+        session.StateChanged += OnSessionStateChanged;
+        session.CursorChanged += OnCursorChanged;
+
+        Activated += (_, _) => _activeWindow = this;
+        Deactivated += (_, _) =>
+        {
+            if (ReferenceEquals(_activeWindow, this))
+                _activeWindow = null;
+            ReleaseAllKeys();
+        };
+
+        AddHandler(PointerPressedEvent, OnChromePointerPressed, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>True once the window is attached to the visual tree.</summary>
+    public bool IsWindowShown => _windowShown;
+
+    /// <summary>Places the window on its local screen, centered, scaled to ~90% of the work area.</summary>
+    public void PlaceOnScreen()
+    {
+        var screens = Screens.All;
+        var screen = _index < screens.Count ? screens[_index] : Screens.Primary;
+        if (screen is null)
+            return;
+
+        var work = screen.WorkingArea;
+        var scale = screen.Scaling <= 0 ? 1 : screen.Scaling;
+        var scaleFactor = Math.Min(1.0, Math.Min(
+            work.Width * 0.9 / _remote.Width,
+            (work.Height - HeaderPixels * scale) * 0.9 / _remote.Height));
+        var width = Math.Max(420, (int)(_remote.Width * scaleFactor));
+        var height = Math.Max(230, (int)(HeaderPixels * scale + _remote.Height * scaleFactor));
+        var x = work.X + Math.Max(0, (work.Width - width) / 2);
+        var y = work.Y + Math.Max(0, (work.Height - height) / 2);
+
+        SetWindowPixels(x, y, width, height);
+        Log.WriteRaw("DEBUG", $"monitor {_index + 1}: placed at {x},{y} {width}×{height}");
+    }
+
+    /// <summary>Index of this window in the session's monitor list.</summary>
+    public int Index => _index;
+
+    /// <summary>Current control-bar dock side (persisted with the window layout).</summary>
+    public ControlBarSide PanelSide { get; private set; }
+
+    /// <summary>Current control-bar position along the docked side, 0..1.</summary>
+    public double PanelOffset { get; private set; }
+
+    /// <summary>Stores a new control-bar placement and schedules a config save.</summary>
+    public void SetPanelPlacement(ControlBarSide side, double offset)
+    {
+        var normalizedSide = ConfigLoader.ParsePanelSide(ConfigLoader.ToConfigValue(side));
+        var normalizedOffset = ConfigLoader.NormalizePanelOffset(offset);
+        if (PanelSide == normalizedSide &&
+            Math.Abs(PanelOffset - normalizedOffset) < 0.0001)
+            return;
+
+        PanelSide = normalizedSide;
+        PanelOffset = normalizedOffset;
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: control bar dock={ConfigLoader.ToConfigValue(normalizedSide)} offset={normalizedOffset:F3}");
+        LayoutChanged?.Invoke();
+    }
+
+    /// <summary>Visible image area of this window in physical pixels.</summary>
+    public (int Width, int Height) GetVisibleImageSizePixels()
+    {
+        var dpi = RenderScale;
+        var width = (int)Math.Round(ImageHost.Bounds.Width * dpi);
+        var height = (int)Math.Round(ImageHost.Bounds.Height * dpi);
+        return (Math.Max(0, width), Math.Max(0, height));
+    }
+
+    private double RenderScale => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+
+    // ------------------------------------------------------------------
+    // window placement
+
+    /// <summary>Sets the window rectangle in physical pixels.</summary>
+    public void SetWindowPixels(int x, int y, int width, int height)
+    {
+        var scaling = RenderScale;
+        if (scaling <= 0)
+            scaling = 1;
+        Position = new PixelPoint(x, y);
+        Width = Math.Max(1, width / scaling);
+        Height = Math.Max(1, height / scaling);
+    }
+
+    /// <summary>Window rectangle in device pixels; in fullscreen returns the windowed one.</summary>
+    public WindowPixels WindowedPixels => _fullscreen ? _savedPixels : CurrentPixels();
+
+    private WindowPixels CurrentPixels()
+    {
+        var scaling = RenderScale;
+        if (scaling <= 0)
+            scaling = 1;
+        return new WindowPixels(Position.X, Position.Y,
+                                (int)Math.Round(Width * scaling),
+                                (int)Math.Round(Height * scaling));
+    }
+
+    // ------------------------------------------------------------------
+    // layout
+
+    private Rect GetImageRect()
+    {
+        var hostW = ImageHost.Bounds.Width;
+        var hostH = ImageHost.Bounds.Height;
+        if (hostW <= 0 || hostH <= 0 || _remote.Width <= 0 || _remote.Height <= 0)
+            return default;
+
+        if (_stretch)
+            return new Rect(0, 0, hostW, hostH);
+
+        var scale = Math.Min(hostW / _remote.Width, hostH / _remote.Height);
+        var w = Math.Max(1, _remote.Width * scale);
+        var h = Math.Max(1, _remote.Height * scale);
+        return new Rect((hostW - w) / 2, (hostH - h) / 2, w, h);
+    }
+
+    private void UpdateImageLayout()
+    {
+        var rect = GetImageRect();
+        if (rect.Width <= 0 || rect.Height <= 0)
+            return;
+
+        Canvas.SetLeft(Frame, rect.X);
+        Canvas.SetTop(Frame, rect.Y);
+        Frame.Width = rect.Width;
+        Frame.Height = rect.Height;
+
+        var th = Math.Clamp(_borderThickness, 1, 16);
+        Canvas.SetLeft(OverlayBorder, rect.X);
+        Canvas.SetTop(OverlayBorder, rect.Y);
+        OverlayBorder.Width = rect.Width;
+        OverlayBorder.Height = rect.Height;
+        OverlayBorder.BorderThickness = new Thickness(th);
+        OverlayBorder.BorderBrush = new SolidColorBrush(ToColor(_borderColor));
+
+        Canvas.SetLeft(Watermark, rect.X + th + 4);
+        Canvas.SetTop(Watermark, rect.Y + th + 4);
+
+        ApplyCursor();
+    }
+
+    // ------------------------------------------------------------------
+    // remote cursor
+
+    /// <summary>Enables/disables applying remote pointer shapes to the image area.</summary>
+    public void SetRemoteCursor(bool enabled)
+    {
+        _remoteCursorEnabled = enabled;
+        ApplyCursor();
+    }
+
+    private void OnCursorChanged(CursorUpdate update)
+    {
+        // native callback runs on the RDP thread; hand the immutable update to the UI
+        if (_closing)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing)
+                return;
+            _cursorUpdate = update;
+            ApplyCursor();
+        }, DispatcherPriority.Render);
+    }
+
+    private void ApplyCursor()
+    {
+        if (!_remoteCursorEnabled || !_cursorOverImage || _cursorUpdate is not { } update)
+        {
+            SetImageCursor(StandardCursorType.Arrow);
+            return;
+        }
+
+        switch (update.Kind)
+        {
+            case CursorKind.Hidden:
+                SetImageCursor(StandardCursorType.None);
+                return;
+            case CursorKind.Default:
+                SetImageCursor(StandardCursorType.Arrow);
+                return;
+            case CursorKind.Bitmap when update.Bgra is not null && update.Width > 0 && update.Height > 0:
+                break;
+            default:
+                SetImageCursor(StandardCursorType.Arrow);
+                return;
+        }
+
+        var rect = GetImageRect();
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            SetImageCursor(StandardCursorType.Arrow);
+            return;
+        }
+
+        // the image is shown at rect.Width DIPs for _remote.Width remote pixels;
+        // cursor resources are physical pixels, so include the current DPI
+        var dpi = RenderScale;
+        var scaleX = rect.Width * dpi / Math.Max(1, _remote.Width);
+        var scaleY = rect.Height * dpi / Math.Max(1, _remote.Height);
+
+        var key = new CursorKey(update.Hash, update.Width, update.Height, update.HotX, update.HotY,
+                                (int)Math.Round(scaleX * 1000), (int)Math.Round(scaleY * 1000));
+        if (!_cursorCache.TryGetValue(key, out var entry))
+        {
+            entry = CursorFactory.Create(update.Bgra!, update.Width, update.Height,
+                                         update.HotX, update.HotY, scaleX, scaleY);
+            if (entry is null)
+            {
+                SetImageCursor(StandardCursorType.Arrow);
+                return;
+            }
+            // cursor resources are finalised by the platform; keep the cache small
+            if (_cursorCache.Count >= 64)
+            {
+                foreach (var old in _cursorCache.Values)
+                    old.Dispose();
+                _cursorCache.Clear();
+            }
+            _cursorCache[key] = entry;
+        }
+
+        SetImageCursor(entry.Cursor);
+    }
+
+    private void SetImageCursor(StandardCursorType type) => SetImageCursor(new Cursor(type));
+
+    private void SetImageCursor(Cursor cursor)
+    {
+        if (!ReferenceEquals(ImageHost.Cursor, cursor))
+            ImageHost.Cursor = cursor;
+        // Frame is the element directly under the mouse over the picture
+        if (!ReferenceEquals(Frame.Cursor, cursor))
+            Frame.Cursor = cursor;
+    }
+
+    private readonly record struct CursorKey(ulong Hash, int Width, int Height, int HotX, int HotY,
+                                             int ScaleX, int ScaleY);
+
+    // ------------------------------------------------------------------
+    // frame pump
+
+    private void OnFrameAvailable()
+    {
+        var version = _session.Version;
+        if (version == _lastFrameVersion)
+            return;
+        _lastFrameVersion = version;
+
+        var bitmap = _session.UpdateBitmap();
+        if (bitmap is null)
+            return;
+
+        if (!ReferenceEquals(Frame.Source, _lastBitmap) || !ReferenceEquals(bitmap, _lastBitmap))
+        {
+            _lastBitmap = bitmap;
+            _sourceWidth = bitmap.PixelSize.Width;
+            _sourceHeight = bitmap.PixelSize.Height;
+            UpdateFrameSource();
+        }
+    }
+
+    private void UpdateFrameSource()
+    {
+        if (_lastBitmap is null)
+        {
+            Frame.Source = null;
+            return;
+        }
+
+        var x = Math.Clamp(_remote.X, 0, Math.Max(0, _sourceWidth - 1));
+        var y = Math.Clamp(_remote.Y, 0, Math.Max(0, _sourceHeight - 1));
+        var w = Math.Min(_remote.Width, Math.Max(1, _sourceWidth - x));
+        var h = Math.Min(_remote.Height, Math.Max(1, _sourceHeight - y));
+        Frame.Source = new CroppedBitmap(_lastBitmap, new PixelRect(x, y, w, h));
+    }
+
+    private void OnDesktopResized(int width, int height)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing)
+                return;
+            _lastFrameVersion = -1;
+            _lastBitmap = null;
+            UpdateFrameSource();
+            UpdateImageLayout();
+            Log.WriteRaw("DEBUG", $"monitor {_index + 1}: desktop resized to {width}×{height}");
+        });
+    }
+
+    private void OnSessionStateChanged(int state, string info)
+    {
+        _sessionState = state;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closing)
+                return;
+            if (state == 2)
+            {
+                _wasConnected = true;
+                OverlayReconnectButton.IsEnabled = true;
+                HideDisconnected();
+            }
+            else if (state == 1)
+            {
+                // soft reconnect: keep the last frame, show progress if the overlay is open
+                OverlayReconnectButton.IsEnabled = false;
+                if (DisconnectedOverlay.IsVisible)
+                {
+                    DisconnectedTitle.Text = "Переподключение…";
+                    DisconnectedMessage.Text =
+                        "Восстанавливаем соединение с текущими настройками.";
+                }
+            }
+            else
+            {
+                OverlayReconnectButton.IsEnabled = true;
+                _cursorUpdate = null;
+                ApplyCursor();
+                ShowDisconnected(state, info);
+            }
+            UpdateStateDot();
+        });
+    }
+
+    private void UpdateStateDot() => StateDot.Fill = _sessionState switch
+    {
+        2 => ConnectedBrush,   // connected
+        1 => ConnectingBrush,  // connecting
+        _ => DisconnectedBrush,
+    };
+
+    private void ShowDisconnected(int state, string info)
+    {
+        var reason = info?.Trim() ?? "";
+        string title;
+        string message;
+
+        if (Contains(reason, "another user") || Contains(reason, "other connection") ||
+            Contains(reason, "another connection") || Contains(reason, "другой пользователь"))
+        {
+            title = "Подключился другой пользователь";
+            message = "Сеанс был перехвачен другим подключением. Можно переподключиться или закрыть окно.";
+        }
+        else if (Contains(reason, "idle timeout") || Contains(reason, "тайм-аут"))
+        {
+            title = "Сессия завершена по тайм-ауту";
+            message = "Сервер завершил сеанс из-за неактивности. Можно переподключиться.";
+        }
+        else if (Contains(reason, "logoff") || Contains(reason, "log off") ||
+                 Contains(reason, "заверш"))
+        {
+            title = "Сеанс завершён";
+            message = "Пользователь или сервер завершил сеанс. Можно подключиться заново.";
+        }
+        else if (Contains(reason, "out of memory") || Contains(reason, "driver") ||
+                 Contains(reason, "crash") || Contains(reason, "not ready"))
+        {
+            title = "Ошибка на стороне сервера";
+            message = "Сервер не смог продолжить сеанс. Подробности в логе; можно попробовать переподключиться.";
+        }
+        else if (Contains(reason, "denied") || Contains(reason, "privileges") ||
+                 Contains(reason, "not allowed"))
+        {
+            title = "Доступ запрещён";
+            message = "Сервер отклонил подключение. Проверьте права учётной записи и политики RDP.";
+        }
+        else if (!_wasConnected)
+        {
+            title = "Не удалось подключиться";
+            message = string.IsNullOrWhiteSpace(reason)
+                ? "Проверьте сеть, адрес и учётные данные."
+                : reason;
+        }
+        else
+        {
+            title = state == 3 ? "Соединение разорвано" : "Сессия завершена";
+            message = string.IsNullOrWhiteSpace(reason)
+                ? "Соединение с удалённой машиной потеряно."
+                : reason;
+        }
+
+        DisconnectedTitle.Text = title;
+        DisconnectedMessage.Text = message;
+        DisconnectedOverlay.IsVisible = true;
+        ControlBar.HideToTail();
+        Log.WriteRaw("INFO",
+            $"monitor {_index + 1}: disconnected overlay shown ({title})" +
+            (string.IsNullOrWhiteSpace(reason) ? "" : $" reason='{reason}'"));
+    }
+
+    private void HideDisconnected() => DisconnectedOverlay.IsVisible = false;
+
+    private static bool Contains(string text, string value) =>
+        text.Contains(value, StringComparison.OrdinalIgnoreCase);
+
+    // ------------------------------------------------------------------
+    // fullscreen
+
+    public void ToggleFullscreen()
+    {
+        if (!_fullscreen)
+        {
+            _savedPixels = CurrentPixels();
+            _fullscreen = true;
+            WindowState = WindowState.FullScreen;
+            Header.IsVisible = false;
+            RootGrid.RowDefinitions[0].Height = new GridLength(0);
+        }
+        else
+        {
+            WindowState = WindowState.Normal;
+            _fullscreen = false;
+            Header.IsVisible = true;
+            RootGrid.RowDefinitions[0].Height = new GridLength(HeaderPixels);
+            if (_savedPixels.Width > 0 && _savedPixels.Height > 0)
+                SetWindowPixels(_savedPixels.X, _savedPixels.Y, _savedPixels.Width, _savedPixels.Height);
+        }
+
+        UpdateImageLayout();
+        Log.WriteRaw("DEBUG", $"monitor {_index + 1}: fullscreen={_fullscreen}");
+        LayoutChanged?.Invoke();
+    }
+
+    public bool IsFullscreen => _fullscreen;
+
+    /// <summary>Raised when the window is moved/resized/fullscreened (for layout persistence).</summary>
+    public event Action? LayoutChanged;
+
+    // ------------------------------------------------------------------
+    // live settings
+
+    public void SetFitMode(bool stretch)
+    {
+        _stretch = stretch;
+        UpdateImageLayout();
+    }
+
+    /// <summary>Applies the client-side FPS cap and bitmap scaling quality (no reconnect).</summary>
+    public void SetRendering(int maxFps, string scalingQuality)
+    {
+        _maxFps = Math.Clamp(maxFps, 10, 120);
+        _uiTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / _maxFps);
+
+        _scalingQuality = QualitySettings.NormalizeScaling(scalingQuality);
+        var mode = _scalingQuality switch
+        {
+            "nearest" => BitmapInterpolationMode.None,
+            "low" => BitmapInterpolationMode.LowQuality,
+            _ => BitmapInterpolationMode.HighQuality,
+        };
+        RenderOptions.SetBitmapInterpolationMode(Frame, mode);
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: rendering fps={_maxFps} scaling={_scalingQuality}");
+    }
+
+    /// <summary>True when this window is pinned above other applications.</summary>
+    public bool IsAlwaysOnTop => Topmost;
+
+    /// <summary>Pins/unpins this monitor window independently of the others.</summary>
+    public void SetAlwaysOnTop(bool value)
+    {
+        if (Topmost == value)
+            return;
+        Topmost = value;
+        Log.WriteRaw("DEBUG", $"monitor {_index + 1}: always-on-top={value}");
+        LayoutChanged?.Invoke();
+    }
+
+    public void ToggleAlwaysOnTop() => SetAlwaysOnTop(!Topmost);
+
+    /// <summary>Opens the saved-machine manager from the in-window control bar.</summary>
+    public void OpenConnections()
+    {
+        if (Controller is not null)
+            ConnectionsWindow.ShowSingle(Controller);
+    }
+
+    /// <summary>Opens the settings window from the in-window control bar.</summary>
+    public void OpenSettings()
+    {
+        if (Controller is null)
+            return;
+        SettingsWindow.ShowSingle(Controller, this, Controller.Config);
+    }
+
+    /// <summary>Requests a reconnect (soft when possible) from the control bar.</summary>
+    public void Reconnect() => _reconnect?.Invoke();
+
+    /// <summary>Toggles contain/stretch from the control bar.</summary>
+    public void ToggleFit()
+    {
+        if (Controller is null)
+            return;
+        var cfg = Controller.Config;
+        var stretch = !string.Equals(cfg.FitMode, "stretch", StringComparison.OrdinalIgnoreCase);
+        cfg.FitMode = stretch ? "stretch" : "contain";
+        Controller.ApplyLive(cfg);
+    }
+
+    /// <summary>Makes the remote monitor equal to this window's visible image area.</summary>
+    public void SyncMonitorToWindow() => Controller?.SyncMonitorToWindow(this);
+
+    /// <summary>Expands this window's control bar.</summary>
+    public void ShowControlBar() => ControlBar.ShowPanel();
+
+    /// <summary>Retracts this window's control bar into its tail.</summary>
+    public void HideControlBar() => ControlBar.HideToTail();
+
+    /// <summary>Toggles this window's control bar.</summary>
+    public void ToggleControlBar() => ControlBar.Toggle();
+
+    /// <summary>Expands the control bar when it is docked to the top edge.</summary>
+    public void RevealControlBar() => ControlBar.RevealIfTopDocked();
+
+    /// <summary>True while this window's control bar is expanded.</summary>
+    public bool IsControlBarShown => ControlBar.IsShown;
+
+    /// <summary>Reapplies the global control-bar button order/visibility.</summary>
+    public void RefreshControlBarButtons() => ControlBar.ApplyButtonSettings();
+
+    public void SetOverlay(bool enabled, RgbColor color, int thickness, string watermark)
+    {
+        _borderOverlay = enabled;
+        _borderColor = color;
+        _borderThickness = Math.Clamp(thickness, 1, 16);
+        _watermarkText = watermark ?? "";
+
+        OverlayBorder.IsVisible = enabled;
+        OverlayBorder.BorderBrush = new SolidColorBrush(ToColor(_borderColor));
+
+        UpdateWatermark();
+        UpdateImageLayout();
+    }
+
+    private void UpdateWatermark()
+    {
+        var text = _watermarkText.Trim();
+        if (text.Length == 0)
+        {
+            Watermark.IsVisible = false;
+            return;
+        }
+
+        WatermarkText.Text = text;
+        WatermarkText.Foreground = new SolidColorBrush(TextColorFor(_borderColor));
+        Watermark.Background = new SolidColorBrush(
+            Color.FromArgb(170, _borderColor.R, _borderColor.G, _borderColor.B));
+        Watermark.IsVisible = true;
+    }
+
+    private static Color ToColor(RgbColor c) => Color.FromArgb(c.A, c.R, c.G, c.B);
+
+    private static Color TextColorFor(RgbColor c)
+    {
+        var lum = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B;
+        return lum > 140 ? Colors.Black : Colors.White;
+    }
+
+    // ------------------------------------------------------------------
+    // header: drag / double-click / top-edge hover
+
+    private void Header_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(Header).Properties.IsLeftButtonPressed == false)
+            return;
+
+        if (e.ClickCount == 2)
+        {
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+
+        if (!_fullscreen)
+        {
+            BeginMoveDrag(e);
+            e.Handled = true;
+        }
+    }
+
+    private void Header_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        var p = e.GetPosition(Header);
+        if (p.Y <= 2 && !_topEdgeHoverAnnounced)
+        {
+            _topEdgeHoverAnnounced = true;
+            (_revealControlBar ?? _toggleControlBar)?.Invoke(this);
+        }
+        else if (p.Y > 8)
+        {
+            _topEdgeHoverAnnounced = false;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // window edge resizing (borderless window)
+
+    private void OnChromePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_fullscreen || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed == false)
+            return;
+
+        var p = e.GetPosition(this);
+        var w = ClientSize.Width;
+        var h = ClientSize.Height;
+        var left = p.X <= ResizeBorder;
+        var right = p.X >= w - ResizeBorder;
+        var top = p.Y <= ResizeBorder;
+        var bottom = p.Y >= h - ResizeBorder;
+
+        WindowEdge? edge = (left, top, right, bottom) switch
+        {
+            (true, true, _, _) => WindowEdge.NorthWest,
+            (_, true, true, _) => WindowEdge.NorthEast,
+            (true, _, _, true) => WindowEdge.SouthWest,
+            (_, _, true, true) => WindowEdge.SouthEast,
+            (true, _, _, _) => WindowEdge.West,
+            (_, _, true, _) => WindowEdge.East,
+            (_, true, _, _) => WindowEdge.North,
+            (_, _, _, true) => WindowEdge.South,
+            _ => null,
+        };
+
+        if (edge is { } value)
+        {
+            BeginResizeDrag(value, e);
+            e.Handled = true;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // input: mouse
+
+    private Point ToDesktopPoint(Point p)
+    {
+        var rect = GetImageRect();
+        if (rect.Width <= 0 || rect.Height <= 0)
+            return new Point(_remote.X, _remote.Y);
+
+        var x = Math.Clamp(p.X, rect.Left, rect.Right - 1);
+        var y = Math.Clamp(p.Y, rect.Top, rect.Bottom - 1);
+        var rx = (int)((x - rect.X) * _remote.Width / rect.Width);
+        var ry = (int)((y - rect.Y) * _remote.Height / rect.Height);
+        rx = Math.Clamp(rx, 0, (int)_remote.Width - 1);
+        ry = Math.Clamp(ry, 0, (int)_remote.Height - 1);
+        return new Point(_remote.X + rx, _remote.Y + ry);
+    }
+
+    /// <summary>
+    /// Maps a physical screen point to this monitor's remote slice. Returns the
+    /// squared distance to the image (0 when inside), so the controller can pick
+    /// the window under the cursor or the nearest one while dragging.
+    /// </summary>
+    internal (double Distance, int X, int Y) MapScreenPointToDesktop(PixelPoint screen)
+    {
+        var rect = GetImageRect();
+        if (rect.Width <= 0 || rect.Height <= 0)
+            return (double.MaxValue, _remote.X, _remote.Y);
+
+        var origin = ImageHost.PointToScreen(new Point(0, 0));
+        var dpi = RenderScale;
+        var hostX = (screen.X - origin.X) / dpi;
+        var hostY = (screen.Y - origin.Y) / dpi;
+
+        var dx = hostX < rect.Left ? rect.Left - hostX
+               : hostX > rect.Right ? hostX - rect.Right
+               : 0;
+        var dy = hostY < rect.Top ? rect.Top - hostY
+               : hostY > rect.Bottom ? hostY - rect.Bottom
+               : 0;
+        var distance = dx * dx + dy * dy;
+
+        var clampedX = Math.Clamp(hostX, rect.Left, rect.Right - 0.001);
+        var clampedY = Math.Clamp(hostY, rect.Top, rect.Bottom - 0.001);
+        var rx = (int)((clampedX - rect.X) * _remote.Width / rect.Width);
+        var ry = (int)((clampedY - rect.Y) * _remote.Height / rect.Height);
+        rx = Math.Clamp(rx, 0, Math.Max(0, (int)_remote.Width - 1));
+        ry = Math.Clamp(ry, 0, Math.Max(0, (int)_remote.Height - 1));
+        return (distance, _remote.X + rx, _remote.Y + ry);
+    }
+
+    private void ImageHost_PointerMoved(object? sender, PointerEventArgs e)
+    {
+        var point = e.GetCurrentPoint(ImageHost);
+        var dragging = point.Properties.IsLeftButtonPressed ||
+                       point.Properties.IsRightButtonPressed ||
+                       point.Properties.IsMiddleButtonPressed;
+
+        // while a remote button is held, map the global cursor across all monitor
+        // windows so the remote window can be dragged to another monitor
+        if (dragging && _mapScreenToDesktop is not null)
+        {
+            var hostPos = e.GetPosition(ImageHost);
+            var screen = ImageHost.PointToScreen(hostPos);
+            if (_mapScreenToDesktop(screen, out var mx, out var my))
+            {
+                _session.SendMouse(PtrFlags.Move, mx, my);
+                return;
+            }
+        }
+
+        var host = e.GetPosition(ImageHost);
+
+        // only the picture area shows the remote cursor; letterbox margins keep the arrow
+        var imageRect = GetImageRect();
+        var inside = imageRect.Width > 0 && imageRect.Contains(host);
+        if (inside != _cursorOverImage)
+        {
+            _cursorOverImage = inside;
+            ApplyCursor();
+        }
+
+        if (_fullscreen)
+        {
+            // no header in fullscreen: the top edge belongs to the image
+            if (host.Y <= 2 && !_topEdgeHoverAnnounced)
+            {
+                _topEdgeHoverAnnounced = true;
+                (_revealControlBar ?? _toggleControlBar)?.Invoke(this);
+            }
+            else if (host.Y > 8)
+            {
+                _topEdgeHoverAnnounced = false;
+            }
+        }
+
+        var p = ToDesktopPoint(host);
+        _session.SendMouse(PtrFlags.Move, (int)p.X, (int)p.Y);
+    }
+
+    private void ImageHost_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        Focus();
+        e.Pointer.Capture(ImageHost);
+
+        if (!_cursorOverImage)
+        {
+            _cursorOverImage = true;
+            ApplyCursor();
+        }
+
+        var kind = e.GetCurrentPoint(ImageHost).Properties.PointerUpdateKind;
+        var button = kind switch
+        {
+            PointerUpdateKind.LeftButtonPressed => PtrFlags.LeftButton,
+            PointerUpdateKind.RightButtonPressed => PtrFlags.RightButton,
+            PointerUpdateKind.MiddleButtonPressed => PtrFlags.MiddleButton,
+            _ => (ushort)0,
+        };
+        if (button == 0)
+            return;
+
+        var p = ToDesktopPoint(e.GetPosition(ImageHost));
+        _session.SendMouse((ushort)(PtrFlags.Down | button), (int)p.X, (int)p.Y);
+        e.Handled = true;
+    }
+
+    private void ImageHost_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        e.Pointer.Capture(null);
+
+        var point = ToDesktopPoint(e.GetPosition(ImageHost));
+        if (_mapScreenToDesktop is not null)
+        {
+            var hostPos = e.GetPosition(ImageHost);
+            var screen = ImageHost.PointToScreen(hostPos);
+            if (_mapScreenToDesktop(screen, out var mx, out var my))
+                point = new Point(mx, my);
+        }
+
+        var kind = e.GetCurrentPoint(ImageHost).Properties.PointerUpdateKind;
+        ushort flags = kind switch
+        {
+            PointerUpdateKind.LeftButtonReleased => PtrFlags.LeftButton,
+            PointerUpdateKind.RightButtonReleased => PtrFlags.RightButton,
+            PointerUpdateKind.MiddleButtonReleased => PtrFlags.MiddleButton,
+            _ => (ushort)0,
+        };
+        if (flags != 0)
+            _session.SendMouse(flags, (int)point.X, (int)point.Y);
+        e.Handled = true;
+    }
+
+    private void ImageHost_PointerWheel(object? sender, PointerWheelEventArgs e)
+    {
+        var p = ToDesktopPoint(e.GetPosition(ImageHost));
+        var horizontal = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.Delta.X != 0;
+        var sign = horizontal
+            ? Math.Sign(e.Delta.X == 0 ? e.Delta.Y : e.Delta.X)
+            : Math.Sign(e.Delta.Y);
+        var delta = sign * 120; // one wheel notch
+
+        // RDP encoding: low 8 bits = magnitude, WHEEL_NEGATIVE bit for negative
+        ushort flags = horizontal ? PtrFlags.HWheel : PtrFlags.Wheel;
+        if (delta < 0)
+        {
+            flags |= PtrFlags.WheelNegative;
+            delta = 0x100 + delta;
+        }
+        flags |= (ushort)(delta & 0xFF);
+
+        _session.SendMouse(flags, (int)p.X, (int)p.Y);
+        e.Handled = true;
+    }
+
+    // ------------------------------------------------------------------
+    // input: keyboard
+
+    private const uint VkF4 = 0x73;
+    private const uint VkF10 = 0x79;
+    private const uint VkF11 = 0x7A;
+    private const uint VkF12 = 0x7B;
+    private const uint VkEnd = 0x23;
+
+    private bool _localF10Down, _localF11Down, _localF12Down;
+    private readonly HashSet<int> _pressedKeys = new();
+    private static readonly bool TraceKeys =
+        Environment.GetEnvironmentVariable("RABBITRDP_TRACE_KEYS") == "1";
+
+    private static MonitorWindow? _activeWindow;
+
+    /// <summary>The monitor window that currently owns the keyboard (null if a dialog is focused).</summary>
+    public static MonitorWindow? ActiveWindow => _activeWindow;
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+
+        // local shortcuts (Ctrl+F10 panel, Ctrl+F11 fullscreen, Ctrl+F12 debug)
+        if ((ctrl || _localF11Down) && e.Key == Key.F11)
+        {
+            if (!_localF11Down)
+                RunLocal("Ctrl+F11 fullscreen", ToggleFullscreen);
+            _localF11Down = true;
+            e.Handled = true;
+            return;
+        }
+        if ((ctrl || _localF10Down) && e.Key == Key.F10)
+        {
+            if (!_localF10Down)
+                RunLocal("Ctrl+F10 control bar", () => _toggleControlBar?.Invoke(this));
+            _localF10Down = true;
+            e.Handled = true;
+            return;
+        }
+        if ((ctrl || _localF12Down) && e.Key == Key.F12)
+        {
+            if (!_localF12Down)
+                RunLocal("Ctrl+F12 debug preview", () => _toggleDebug?.Invoke());
+            _localF12Down = true;
+            e.Handled = true;
+            return;
+        }
+
+        // RDP's replacement for the local Secure Attention Sequence
+        if (ctrl && alt && e.Key == Key.End)
+        {
+            SendCtrlAltDelete();
+            e.Handled = true;
+            return;
+        }
+
+        // keep Alt+F4 local (standard way to close the client window)
+        if (alt && e.Key == Key.F4)
+        {
+            RunLocal("Alt+F4 close", Close);
+            e.Handled = true;
+            return;
+        }
+
+        if (ForwardKey(e.PhysicalKey, down: true))
+            e.Handled = true;
+    }
+
+    protected override void OnKeyUp(KeyEventArgs e)
+    {
+        base.OnKeyUp(e);
+
+        if (e.Key == Key.F11)
+            _localF11Down = false;
+        else if (e.Key == Key.F10)
+            _localF10Down = false;
+        else if (e.Key == Key.F12)
+            _localF12Down = false;
+
+        if (ForwardKey(e.PhysicalKey, down: false))
+            e.Handled = true;
+    }
+
+    /// <summary>Runs a local action outside the key handler.</summary>
+    private void RunLocal(string description, Action action) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            Log.WriteRaw("DEBUG", $"local shortcut: {description}");
+            action();
+        }, DispatcherPriority.Input);
+
+    /// <summary>Forwards one hardware scan code to the remote session.</summary>
+    internal bool ForwardKey(PhysicalKey physicalKey, bool down)
+    {
+        if (!KeyMap.TryMap(physicalKey, out var scan, out var extended) || scan == 0)
+            return false;
+
+        var key = (int)(scan & 0xFF) | (extended ? 0x100 : 0);
+        var repeat = false;
+        if (down)
+            repeat = !_pressedKeys.Add(key);
+        else
+            _pressedKeys.Remove(key);
+
+        var flags = (ushort)((down ? KbdFlags.Down : KbdFlags.Release) |
+                             (repeat ? KbdFlags.Repeat : 0) |
+                             (extended ? KbdFlags.Extended : 0));
+        _session.SendKeyboard(flags, scan);
+
+        if (TraceKeys)
+        {
+            Dispatcher.UIThread.Post(() =>
+                Log.WriteRaw("DEBUG",
+                    $"key scan=0x{scan:X2} ext={extended} down={down} flags=0x{flags:X4}"),
+                DispatcherPriority.Background);
+        }
+
+        return true;
+    }
+
+    /// <summary>Sends releases for everything we forwarded (prevents stuck keys on focus loss).</summary>
+    private void ReleaseAllKeys()
+    {
+        foreach (var key in _pressedKeys)
+        {
+            var scan = (ushort)(key & 0xFF);
+            var extended = (key & 0x100) != 0;
+            _session.SendKeyboard((ushort)(KbdFlags.Release | (extended ? KbdFlags.Extended : 0)), scan);
+        }
+        _pressedKeys.Clear();
+    }
+
+    private void SendCtrlAltDelete()
+    {
+        // Ctrl and Alt are already held (and forwarded) on the remote side,
+        // so only Delete has to be injected here.
+        _session.SendKeyboard(KbdFlags.Down | KbdFlags.Extended, 0x53);
+        _session.SendKeyboard(KbdFlags.Release | KbdFlags.Extended, 0x53);
+    }
+
+    // ------------------------------------------------------------------
+    // cursor factory
+
+    private sealed class CursorCacheEntry : IDisposable
+    {
+        public CursorCacheEntry(Cursor cursor, Bitmap bitmap)
+        {
+            Cursor = cursor;
+            Bitmap = bitmap;
+        }
+
+        public Cursor Cursor { get; }
+        public Bitmap Bitmap { get; }
+
+        public void Dispose()
+        {
+            Cursor.Dispose();
+            Bitmap.Dispose();
+        }
+    }
+
+    private static class CursorFactory
+    {
+        public static CursorCacheEntry? Create(byte[] bgra, int width, int height,
+                                               int hotX, int hotY, double scaleX, double scaleY)
+        {
+            try
+            {
+                var sw = Math.Max(1, (int)Math.Round(width * scaleX));
+                var sh = Math.Max(1, (int)Math.Round(height * scaleY));
+                var scaled = Resize(bgra, width, height, sw, sh);
+
+                var bitmap = new WriteableBitmap(new PixelSize(sw, sh), new Vector(96, 96),
+                                                 PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+                using (var fb = bitmap.Lock())
+                {
+                    for (var row = 0; row < sh; row++)
+                        Marshal.Copy(scaled, row * sw * 4,
+                                     fb.Address + row * fb.RowBytes, sw * 4);
+                }
+
+                var hx = Math.Clamp((int)Math.Round(hotX * scaleX), 0, sw - 1);
+                var hy = Math.Clamp((int)Math.Round(hotY * scaleY), 0, sh - 1);
+                return new CursorCacheEntry(new Cursor(bitmap, new PixelPoint(hx, hy)), bitmap);
+            }
+            catch (Exception ex)
+            {
+                Log.WriteRaw("WARN", $"cursor create failed: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static byte[] Resize(byte[] bgra, int width, int height, int targetW, int targetH)
+        {
+            if (width == targetW && height == targetH)
+                return bgra;
+
+            var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Unpremul);
+            using var source = new SKBitmap(info);
+            Marshal.Copy(bgra, 0, source.GetPixels(), bgra.Length);
+
+            using var resized = source.Resize(
+                new SKImageInfo(targetW, targetH, SKColorType.Bgra8888, SKAlphaType.Unpremul),
+                SKFilterQuality.High);
+            if (resized is null)
+                return bgra;
+
+            var result = new byte[targetW * targetH * 4];
+            Marshal.Copy(resized.GetPixels(), result, 0, result.Length);
+            return result;
+        }
+    }
+}
+
+/// <summary>Window rectangle in device pixels.</summary>
+public readonly record struct WindowPixels(int X, int Y, int Width, int Height);

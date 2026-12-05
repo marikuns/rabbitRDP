@@ -12,7 +12,7 @@
 /// Both clients plug in their own window through <see cref="Post"/>,
 /// <see cref="Show"/> and <see cref="CloseOpen"/>.
 /// </summary>
-internal static class CertificatePrompt
+public static class CertificatePrompt
 {
     private static readonly object Sync = new();
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
@@ -23,8 +23,11 @@ internal static class CertificatePrompt
     /// <summary>Marshals an action to the UI thread; returns false when no UI is available.</summary>
     public static Func<Action, bool>? Post { get; set; }
 
-    /// <summary>Shows the modal dialog on the UI thread and returns the decision.</summary>
-    public static Func<CertificateInfo, CertificateDecision>? Show { get; set; }
+    /// <summary>
+    /// Shows the dialog on the UI thread and returns the decision. The task may
+    /// complete later; the RDP thread keeps waiting in <see cref="Ask"/>.
+    /// </summary>
+    public static Func<CertificateInfo, Task<CertificateDecision>>? Show { get; set; }
 
     /// <summary>Closes the open dialog on the UI thread, if any.</summary>
     public static Action? CloseOpen { get; set; }
@@ -50,7 +53,7 @@ internal static class CertificatePrompt
 
         try
         {
-            var posted = post(() =>
+            var posted = post(async () =>
             {
                 if (_cancelled)
                 {
@@ -60,7 +63,7 @@ internal static class CertificatePrompt
 
                 try
                 {
-                    decision = show(info);
+                    decision = await show(info);
                 }
                 catch (Exception ex)
                 {

@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using RabbitRDP.Licensing;
 using Rdp.Shared;
 
@@ -26,22 +28,67 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             var controller = new AppController(ConfigPath());
-            var window = new ConnectionsWindow(controller);
-            desktop.MainWindow = window;
+            MonitorWindow.Controller = controller;
 
-            _tray = new TrayService(window, () => desktop.Shutdown(),
-                                    () => LicenseWindow.ShowSingle(window));
+            var manager = new ConnectionsWindow(controller);
+            desktop.MainWindow = manager;
+
+            _tray = new TrayService(manager, () => desktop.Shutdown(),
+                                    () => LicenseWindow.ShowSingle(manager));
             if (_tray.IsAvailable)
             {
-                window.Closing += (_, e) =>
+                manager.Closing += (_, e) =>
                 {
                     e.Cancel = true;
-                    window.Hide();
+                    manager.Hide();
                 };
+            }
+
+            controller.WindowsChanged += () => AttachWindowCloseHandlers(controller);
+
+            var profile = LastProfile(controller);
+            if (controller.Root.AutoConnectLast && profile is not null &&
+                !string.IsNullOrWhiteSpace(profile.Host))
+            {
+                Log.WriteRaw("INFO",
+                    $"startup: auto-connect to '{ConfigLoader.DisplayName(profile)}'");
+                manager.Hide();
+                Dispatcher.UIThread.Post(() => controller.Connect(profile));
+            }
+            else
+            {
+                Log.WriteRaw("INFO", "startup: opening the connection manager");
+                manager.Show();
             }
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static void AttachWindowCloseHandlers(AppController controller)
+    {
+        foreach (var window in controller.Windows.ToList())
+        {
+            window.Closed += (_, _) => Dispatcher.UIThread.Post(() =>
+            {
+                if (controller.IsReconnecting)
+                    return;
+
+                controller.StopSessionIfNoWindows();
+            });
+        }
+    }
+
+    private static ConnectionProfile? LastProfile(AppController controller)
+    {
+        var root = controller.Root;
+        if (!string.IsNullOrEmpty(root.LastConnectionId))
+            return root.Connections.FirstOrDefault(p =>
+                string.Equals(p.Id, root.LastConnectionId, StringComparison.Ordinal));
+        if (!string.IsNullOrEmpty(root.LastConnection))
+            return root.Connections.FirstOrDefault(p =>
+                string.Equals(p.Name, root.LastConnection, StringComparison.Ordinal));
+        return null;
     }
 
     private static string ConfigPath()
