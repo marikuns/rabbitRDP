@@ -1,0 +1,65 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:RabbitRDP.Avalonia.Controls"
+        x:Class="RabbitRDP.Avalonia.GlobalSettingsWindow"
+        Width="520"
+        SizeToContent="Height"
+        CanResize="False"
+        SystemDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+  <Border x:Name="Frame" Classes="windowFrame" Margin="12">
+    <Grid RowDefinitions="Auto,Auto,Auto">
+      <controls:ChromeHeader Grid.Row="0" Title="Глобальные настройки" />
+
+      <StackPanel Grid.Row="1" Margin="22,4,22,10">
+        <Border Background="{StaticResource Surface}" CornerRadius="9"
+                BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                Padding="14,12" Margin="0,0,0,14">
+          <CheckBox x:Name="AutoConnectCheck" Theme="{StaticResource DarkCheckBox}"
+                    Content="Автоматически подключаться к последней машине на старте" />
+        </Border>
+        <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
+                   Margin="0,0,0,14"
+                   Text="Включение: приложение сразу открывает последнюю машину. Выключение: при запуске открывается окно подключений." />
+
+        <Border Background="{StaticResource Surface}" CornerRadius="9"
+                BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                Padding="14,12" Margin="0,0,0,14">
+          <CheckBox x:Name="DebugPreviewCheck" Theme="{StaticResource DarkCheckBox}"
+                    Content="Показывать окно отладки (миниатюра всего кадра, Ctrl+F12)" />
+        </Border>
+        <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
+                   Margin="0,0,0,14"
+                   Text="Окно отладки показывает миниатюру всего удалённого стола, счётчики кадров и раскладку." />
+
+        <Border Background="{StaticResource Surface}" CornerRadius="9"
+                BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                Padding="14,12">
+          <StackPanel>
+            <TextBlock Text="Кнопки панели управления"
+                       Foreground="{StaticResource Text}" FontSize="13"
+                       FontWeight="SemiBold" />
+            <TextBlock Margin="0,4,0,8"
+                       Foreground="{StaticResource Muted}" FontSize="11.5"
+                       TextWrapping="Wrap"
+                       Text="Видимость и порядок кнопок в панели окна монитора. Обязательные кнопки всегда включены; стрелки меняют порядок." />
+            <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="ButtonsList" />
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"
+                  Margin="22,0,22,18" Spacing="8">
+        <Button Theme="{StaticResource GhostButton}" Content="Отмена" Width="96"
+                IsCancel="True" Click="Cancel_Click" />
+        <Button Theme="{StaticResource PrimaryButton}" Content="Сохранить" Width="120"
+                IsDefault="True" Click="Save_Click" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>

@@ -399,7 +399,7 @@ public sealed partial class ConnectionsWindow : Window
 
     private async void Global_Click(object? sender, RoutedEventArgs e)
     {
-        await MessageWindow.InfoAsync(this, "RabbitRDP",
-            "Глобальные настройки появятся на следующем шаге.");
+        await GlobalSettingsWindow.ShowDialogAsync(_controller, this);
+        RefreshList();
     }
 }
