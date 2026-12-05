@@ -157,10 +157,19 @@ public sealed class AppController
         Config = profile;
         Log.WriteRaw("INFO",
             $"connect: '{ConfigLoader.DisplayName(profile)}' ({profile.Host}:{profile.Port})");
-        if (Connected || _windows.Count > 0)
-            Reconnect(profile);
-        else
-            Start();
+        try
+        {
+            if (Connected || _windows.Count > 0)
+                Reconnect(profile);
+            else
+                Start();
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"connect failed: {ex.Message}");
+            _ = MessageWindow.InfoAsync(null, "RabbitRDP",
+                $"Не удалось запустить сессию: {ex.Message}");
+        }
     }
 
     /// <summary>Reconnect with the current profile (overlay button / panel).</summary>

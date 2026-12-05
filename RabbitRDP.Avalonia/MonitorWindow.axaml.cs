@@ -73,6 +73,9 @@ public sealed partial class MonitorWindow : Window
     private static readonly IBrush ConnectingBrush = new SolidColorBrush(Color.FromRgb(255, 204, 0));
     private static readonly IBrush DisconnectedBrush = new SolidColorBrush(Color.FromRgb(255, 59, 48));
 
+    private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
+    private static readonly Cursor HiddenCursor = new(StandardCursorType.None);
+
     /// <summary>Constructor required by the Avalonia XAML loader.</summary>
     public MonitorWindow()
         : this(new RdpSession(), new MonitorLayout(), 0, "RabbitRDP") { }
@@ -99,6 +102,10 @@ public sealed partial class MonitorWindow : Window
         PanelSide = ConfigLoader.ParsePanelSide(ConfigLoader.ToConfigValue(panelSide));
         PanelOffset = ConfigLoader.NormalizePanelOffset(panelOffset);
         ControlBar.Attach(this);
+
+        // persist window geometry after a move/resize (debounced by the controller)
+        PositionChanged += (_, _) => LayoutChanged?.Invoke();
+        Resized += (_, _) => LayoutChanged?.Invoke();
 
         Title = $"{profileName} — монитор {index + 1}";
         TitleText.Text = $"{profileName}  ·  монитор {index + 1}  ({monitor.Width}×{monitor.Height})";
@@ -252,8 +259,8 @@ public sealed partial class MonitorWindow : Window
         if (scaling <= 0)
             scaling = 1;
         return new WindowPixels(Position.X, Position.Y,
-                                (int)Math.Round(Width * scaling),
-                                (int)Math.Round(Height * scaling));
+                                (int)Math.Round(ClientSize.Width * scaling),
+                                (int)Math.Round(ClientSize.Height * scaling));
     }
 
     // ------------------------------------------------------------------
@@ -384,7 +391,8 @@ public sealed partial class MonitorWindow : Window
         SetImageCursor(entry.Cursor);
     }
 
-    private void SetImageCursor(StandardCursorType type) => SetImageCursor(new Cursor(type));
+    private void SetImageCursor(StandardCursorType type) =>
+        SetImageCursor(type == StandardCursorType.None ? HiddenCursor : ArrowCursor);
 
     private void SetImageCursor(Cursor cursor)
     {
@@ -412,7 +420,7 @@ public sealed partial class MonitorWindow : Window
         if (bitmap is null)
             return;
 
-        if (!ReferenceEquals(Frame.Source, _lastBitmap) || !ReferenceEquals(bitmap, _lastBitmap))
+        if (!ReferenceEquals(bitmap, _lastBitmap))
         {
             _lastBitmap = bitmap;
             _sourceWidth = bitmap.PixelSize.Width;
