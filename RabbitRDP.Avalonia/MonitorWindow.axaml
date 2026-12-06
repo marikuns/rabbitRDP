@@ -8,6 +8,7 @@
         Width="640" Height="400"
         MinWidth="420" MinHeight="230"
         CanResize="True"
+        UseLayoutRounding="True"
         SystemDecorations="None"
         Background="Transparent"
         TransparencyLevelHint="Transparent"

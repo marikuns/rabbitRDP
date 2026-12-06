@@ -50,6 +50,8 @@ public sealed partial class MonitorWindow : Window
     private bool _wasConnected;
     private int _maxFps = 60;
     private string _scalingQuality = "high";
+    private Rect _lastImageRect;
+    private BitmapInterpolationMode _lastInterpolation = BitmapInterpolationMode.Unspecified;
     private WindowPixels _savedPixels;
     private PixelRect? _pendingPixels;
     private long _lastFrameVersion = -1;
@@ -309,7 +311,24 @@ public sealed partial class MonitorWindow : Window
         var scale = Math.Min(hostW / _remote.Width, hostH / _remote.Height);
         var w = Math.Max(1, _remote.Width * scale);
         var h = Math.Max(1, _remote.Height * scale);
-        return new Rect((hostW - w) / 2, (hostH - h) / 2, w, h);
+        return SnapToPixels(new Rect((hostW - w) / 2, (hostH - h) / 2, w, h));
+    }
+
+    /// <summary>
+    /// Aligns the image rectangle to whole physical pixels. Fractional offsets
+    /// force Skia to resample the bitmap even at 1:1 and make the picture soft.
+    /// </summary>
+    private Rect SnapToPixels(Rect rect)
+    {
+        var dpi = RenderScale;
+        if (dpi <= 0)
+            return rect;
+
+        var x = Math.Round(rect.X * dpi) / dpi;
+        var y = Math.Round(rect.Y * dpi) / dpi;
+        var w = Math.Max(1 / dpi, Math.Round(rect.Width * dpi) / dpi);
+        var h = Math.Max(1 / dpi, Math.Round(rect.Height * dpi) / dpi);
+        return new Rect(x, y, w, h);
     }
 
     private void UpdateImageLayout()
@@ -334,7 +353,46 @@ public sealed partial class MonitorWindow : Window
         Canvas.SetLeft(Watermark, rect.X + th + 4);
         Canvas.SetTop(Watermark, rect.Y + th + 4);
 
+        ApplyInterpolation(rect);
         ApplyCursor();
+
+        if (rect != _lastImageRect)
+        {
+            _lastImageRect = rect;
+            var dpi = RenderScale;
+            var scale = rect.Width * dpi / Math.Max(1, _remote.Width);
+            Log.WriteRaw("DEBUG",
+                $"monitor {_index + 1}: image {rect.Width:F0}x{rect.Height:F0} dip, " +
+                $"remote {_remote.Width}x{_remote.Height}, scale {scale:F3}, " +
+                $"interpolation={_lastInterpolation}");
+        }
+    }
+
+    /// <summary>
+    /// Picks the sharpest sensible filter: no resampling at 1:1, bilinear while
+    /// upscaling (Skia's Mitchell is too soft for RDP text) and the high-quality
+    /// mipmapped filter while downscaling.
+    /// </summary>
+    private void ApplyInterpolation(Rect rect)
+    {
+        var dpi = RenderScale;
+        var scale = rect.Width * dpi / Math.Max(1, _remote.Width);
+        var mode = _scalingQuality switch
+        {
+            "nearest" => BitmapInterpolationMode.None,
+            "low" => BitmapInterpolationMode.LowQuality,
+            _ => Math.Abs(scale - 1) < 0.01
+                ? BitmapInterpolationMode.None
+                : scale > 1
+                    ? BitmapInterpolationMode.LowQuality
+                    : BitmapInterpolationMode.HighQuality,
+        };
+
+        if (mode == _lastInterpolation)
+            return;
+
+        _lastInterpolation = mode;
+        RenderOptions.SetBitmapInterpolationMode(Frame, mode);
     }
 
     // ------------------------------------------------------------------
@@ -647,13 +705,9 @@ public sealed partial class MonitorWindow : Window
         _uiTimer.Interval = TimeSpan.FromMilliseconds(1000.0 / _maxFps);
 
         _scalingQuality = QualitySettings.NormalizeScaling(scalingQuality);
-        var mode = _scalingQuality switch
-        {
-            "nearest" => BitmapInterpolationMode.None,
-            "low" => BitmapInterpolationMode.LowQuality,
-            _ => BitmapInterpolationMode.HighQuality,
-        };
-        RenderOptions.SetBitmapInterpolationMode(Frame, mode);
+        var rect = GetImageRect();
+        if (rect.Width > 0 && rect.Height > 0)
+            ApplyInterpolation(rect);
         Log.WriteRaw("DEBUG",
             $"monitor {_index + 1}: rendering fps={_maxFps} scaling={_scalingQuality}");
     }
