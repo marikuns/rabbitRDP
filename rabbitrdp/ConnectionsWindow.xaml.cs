@@ -30,6 +30,7 @@ internal sealed partial class ConnectionsWindow : Window
         public required string Initial { get; init; }
         public required Brush AvatarBrush { get; init; }
         public required Visibility ActiveVisibility { get; init; }
+        public required string ActiveLabel { get; init; }
     }
 
     private static readonly Color[] AvatarColors =
@@ -45,26 +46,40 @@ internal sealed partial class ConnectionsWindow : Window
         InitializeComponent();
         _controller = controller;
         _startupMode = startupMode;
-        VersionText.Text = $"Версия {AppVersion()}";
         Header.ShowSupportLinks = true;
 
-        Header.Subtitle = startupMode
-            ? "Выберите машину — приложение подключится к ней"
-            : $"Активная: {ConfigLoader.DisplayName(_controller.Config)}";
-        HintText.Text = startupMode
-            ? "Это стартовое окно: выберите машину и нажмите «Подключиться»."
-            : "Машины хранятся в config.json со своими настройками мониторов, звука и рамки.";
+        Loc.LanguageChanged += OnLanguageChanged;
 
         Closed += (_, _) =>
         {
             _controller.ProfilesChanged -= OnProfilesChanged;
             LicenseRuntime.Changed -= OnLicenseChanged;
+            Loc.LanguageChanged -= OnLanguageChanged;
             _openInstance = null;
         };
         _controller.ProfilesChanged += OnProfilesChanged;
         LicenseRuntime.Changed += OnLicenseChanged;
+        ApplyLocalizedTexts();
+    }
+
+    private void ApplyLocalizedTexts()
+    {
+        VersionText.Text = Loc.F("connections.version", AppVersion());
+        Header.Subtitle = _startupMode
+            ? Loc.T("connections.subtitleStartup")
+            : Loc.F("connections.subtitleActive", ConfigLoader.DisplayName(_controller.Config));
+        HintText.Text = _startupMode
+            ? Loc.T("connections.hintStartup")
+            : Loc.T("connections.hintRunning");
         RefreshList();
         RefreshLicense();
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (Dispatcher.HasShutdownStarted)
+            return;
+        Dispatcher.BeginInvoke(new Action(ApplyLocalizedTexts));
     }
 
     private static string AppVersion()
@@ -98,18 +113,18 @@ internal sealed partial class ConnectionsWindow : Window
 
         LicenseStatusText.Text = state.Mode switch
         {
-            LicenseMode.Pro => "Pro · ключ активен",
-            LicenseMode.Vip => "VIP · ключ активен",
-            _ => "Free · все функции доступны",
+            LicenseMode.Pro => Loc.T("license.status.proActive"),
+            LicenseMode.Vip => Loc.T("license.status.vipActive"),
+            _ => Loc.T("license.status.free"),
         };
         LicenseStatusText.Foreground = cosmetics.HasBadge
             ? new SolidColorBrush(ParseAccent(cosmetics.Accent))
             : (Brush)FindResource("Text");
         LicenseHintText.Text = state.Mode switch
         {
-            LicenseMode.Pro => "Спасибо за поддержку проекта!",
-            LicenseMode.Vip => "Спасибо! Ранние сборки и приоритетная поддержка.",
-            _ => "Free бесплатен. Pro и VIP — по желанию.",
+            LicenseMode.Pro => Loc.T("license.hint.pro"),
+            LicenseMode.Vip => Loc.T("license.hint.vip"),
+            _ => Loc.T("license.hint.free"),
         };
     }
 
@@ -180,10 +195,10 @@ internal sealed partial class ConnectionsWindow : Window
     private Row BuildRow(ConnectionProfile p)
     {
         var displayName = ConfigLoader.DisplayName(p);
-        var host = string.IsNullOrWhiteSpace(p.Host) ? "сервер не задан" : $"{p.Host}:{p.Port}";
+        var host = string.IsNullOrWhiteSpace(p.Host) ? Loc.T("connections.hostNotSet") : $"{p.Host}:{p.Port}";
         var monitors = string.Equals(p.MonitorsMode, "custom", StringComparison.OrdinalIgnoreCase)
-            ? $"своя раскладка ({p.CustomMonitors?.Count ?? 0})"
-            : "зеркало локальных";
+            ? Loc.F("connections.monitorsCustom", p.CustomMonitors?.Count ?? 0)
+            : Loc.T("connections.monitorsAuto");
         var quality = QualityPresets.DisplayName(p.QualityProfile);
         var user = string.IsNullOrWhiteSpace(p.Username)
             ? ""
@@ -200,6 +215,7 @@ internal sealed partial class ConnectionsWindow : Window
             Initial = InitialOf(displayName),
             AvatarBrush = AvatarOf(displayName),
             ActiveVisibility = IsActiveProfile(p) ? Visibility.Visible : Visibility.Collapsed,
+            ActiveLabel = Loc.T("connections.activeBadge"),
         };
     }
 
@@ -252,8 +268,7 @@ internal sealed partial class ConnectionsWindow : Window
             return;
         if (string.IsNullOrWhiteSpace(profile.Host))
         {
-            MessageWindow.Info(this, "RabbitRDP",
-                "У машины не задан сервер — сначала «Изменить…».");
+            MessageWindow.Info(this, "RabbitRDP", Loc.T("connections.error.noHost"));
             return;
         }
 
@@ -266,7 +281,7 @@ internal sealed partial class ConnectionsWindow : Window
             if (!_controller.EnsureVaultUnlocked(this))
             {
                 MessageWindow.Info(this, "RabbitRDP",
-                    "Пароль недоступен без мастер-пароля.");
+                    Loc.T("connections.error.passwordLocked"));
                 return;
             }
         }
@@ -298,7 +313,7 @@ internal sealed partial class ConnectionsWindow : Window
             return;
         var copy = new ConnectionProfile
         {
-            Name = ConfigLoader.DisplayName(profile) + " (копия)",
+            Name = ConfigLoader.DisplayName(profile) + Loc.T("connections.copySuffix"),
             Host = profile.Host,
             Port = profile.Port,
             Username = profile.Username,
@@ -362,8 +377,8 @@ internal sealed partial class ConnectionsWindow : Window
         if (SelectedProfile() is not { } profile)
             return;
         var name = ConfigLoader.DisplayName(profile);
-        if (!MessageWindow.Ask(this, "Удаление машины",
-                $"Удалить «{name}» из списка? Настройки этой машины будут потеряны."))
+        if (!MessageWindow.Ask(this, Loc.T("connections.deleteTitle"),
+                Loc.F("connections.deleteMessage", name)))
             return;
 
         Profiles.Remove(profile);
@@ -398,7 +413,7 @@ internal sealed partial class ConnectionsWindow : Window
             !_controller.EnsureVaultUnlocked(this))
         {
             MessageWindow.Info(this, "RabbitRDP",
-                "Пароль не сохранён: не введён мастер-пароль.");
+                Loc.T("connections.error.passwordNotSaved"));
         }
 
         if (isNew)

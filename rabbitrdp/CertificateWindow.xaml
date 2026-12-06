@@ -12,7 +12,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <local:ChromeHeader x:Name="Header" Title="Сертификат сервера" />
+            <local:ChromeHeader x:Name="Header" Title="{local:Loc certificate.header}" />
 
             <StackPanel Grid.Row="1" Margin="22,4,22,18">
                 <Border Background="#2A2419" CornerRadius="9"
@@ -23,7 +23,7 @@
                                    Foreground="{StaticResource Text}" Text="host:3389" />
                         <TextBlock Margin="0,5,0,0" FontSize="12" Foreground="#F0C674"
                                    TextWrapping="Wrap"
-                                   Text="Сертификат сервера отличается от сохранённого. Это может быть подмена — уточните отпечаток у администратора сервера, прежде чем доверять." />
+                                   Text="{local:Loc certificate.warning}" />
                     </StackPanel>
                 </Border>
 
@@ -31,7 +31,7 @@
                         BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
                         Padding="14,12" Margin="0,0,0,12">
                     <StackPanel>
-                        <TextBlock Text="Новый сертификат" FontSize="12.5" FontWeight="SemiBold"
+                        <TextBlock Text="{local:Loc certificate.new}" FontSize="12.5" FontWeight="SemiBold"
                                    Foreground="{StaticResource Text}" />
 
                         <Grid Margin="0,8,0,0">
@@ -56,7 +56,7 @@
                                        Margin="0,4,0,0" FontSize="11.5"
                                        Foreground="{StaticResource Text}" TextWrapping="Wrap" />
 
-                            <TextBlock Grid.Row="2" Text="Отпечаток" Margin="0,4,0,0" FontSize="11.5"
+                            <TextBlock Grid.Row="2" Text="{local:Loc certificate.fingerprint}" Margin="0,4,0,0" FontSize="11.5"
                                        Foreground="{StaticResource Muted}" />
                             <TextBlock x:Name="NewFingerprintText" Grid.Row="2" Grid.Column="1"
                                        Margin="0,4,0,0" FontSize="11"
@@ -67,7 +67,7 @@
                         <Border Height="1" Background="{StaticResource BorderSoft}"
                                 Margin="0,12,0,10" />
 
-                        <TextBlock Text="Сохранённый сертификат" FontSize="12.5" FontWeight="SemiBold"
+                        <TextBlock Text="{local:Loc certificate.saved}" FontSize="12.5" FontWeight="SemiBold"
                                    Foreground="{StaticResource Muted}" />
 
                         <Grid Margin="0,8,0,0">
@@ -92,7 +92,7 @@
                                        Margin="0,4,0,0" FontSize="11.5"
                                        Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
 
-                            <TextBlock Grid.Row="2" Text="Отпечаток" Margin="0,4,0,0" FontSize="11.5"
+                            <TextBlock Grid.Row="2" Text="{local:Loc certificate.fingerprint}" Margin="0,4,0,0" FontSize="11.5"
                                        Foreground="{StaticResource Muted}" />
                             <TextBlock x:Name="OldFingerprintText" Grid.Row="2" Grid.Column="1"
                                        Margin="0,4,0,0" FontSize="11"
@@ -104,16 +104,16 @@
 
                 <TextBlock Margin="2,0,0,10" FontSize="11.5" Foreground="{StaticResource Muted}"
                            TextWrapping="Wrap"
-                           Text="«Доверять» запомнит новый сертификат, «Доверять один раз» — только для этого подключения. «Отмена» разорвёт подключение." />
+                           Text="{local:Loc certificate.hint}" />
 
                 <WrapPanel HorizontalAlignment="Right">
-                    <Button x:Name="TrustButton" Content="Доверять"
+                    <Button x:Name="TrustButton" Content="{local:Loc certificate.trust}"
                             Style="{StaticResource PrimaryButton}" Width="130"
                             IsDefault="True" Click="Trust_Click" />
-                    <Button x:Name="TrustOnceButton" Content="Доверять один раз"
+                    <Button x:Name="TrustOnceButton" Content="{local:Loc certificate.trustOnce}"
                             Style="{StaticResource GhostButton}" Width="170" Margin="8,0,0,0"
                             Click="TrustOnce_Click" />
-                    <Button x:Name="CancelButton" Content="Отмена"
+                    <Button x:Name="CancelButton" Content="{local:Loc common.cancel}"
                             Style="{StaticResource GhostButton}" Width="110" Margin="8,0,0,0"
                             IsCancel="True" Click="Cancel_Click" />
                 </WrapPanel>

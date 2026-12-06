@@ -48,15 +48,15 @@
                     <Button x:Name="MinimizeButton" Content="—" Width="38" Height="29"
                             Focusable="False"
                             Style="{StaticResource HeaderButtonStyle}"
-                            ToolTip="Свернуть окно" />
+                            ToolTip="{local:Loc monitor.minimizeTooltip}" />
                     <Button x:Name="FullscreenButton" Content="⛶" Width="38" Height="29"
                             Focusable="False"
                             Style="{StaticResource HeaderButtonStyle}"
-                            ToolTip="Развернуть на весь экран (Ctrl+F11)" />
+                            ToolTip="{local:Loc monitor.fullscreenTooltip}" />
                     <Button x:Name="CloseButton" Content="✕" Width="38" Height="29"
                             Focusable="False"
                             Style="{StaticResource CloseHeaderButtonStyle}"
-                            ToolTip="Закрыть окно" />
+                            ToolTip="{local:Loc monitor.closeTooltip}" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -101,10 +101,10 @@
                                    Foreground="{StaticResource Muted}" FontSize="12.5"
                                    TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button x:Name="OverlayReconnectButton" Content="Переподключить"
+                            <Button x:Name="OverlayReconnectButton" Content="{local:Loc monitor.overlayReconnect}"
                                     Style="{StaticResource PrimaryButton}" MinWidth="150"
                                     Margin="0,0,8,0" />
-                            <Button x:Name="OverlayCloseButton" Content="Закрыть"
+                            <Button x:Name="OverlayCloseButton" Content="{local:Loc monitor.overlayClose}"
                                     Style="{StaticResource SecondaryButton}" MinWidth="100" />
                         </StackPanel>
                     </StackPanel>

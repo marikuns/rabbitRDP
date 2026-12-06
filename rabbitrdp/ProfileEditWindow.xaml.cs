@@ -7,12 +7,16 @@ namespace RabbitRDP;
 internal sealed partial class ProfileEditWindow : Window
 {
     private readonly ConnectionProfile _profile;
+    private readonly bool _isNew;
 
     private ProfileEditWindow(ConnectionProfile profile, bool isNew)
     {
         InitializeComponent();
         _profile = profile;
-        Header.Title = isNew ? "Новая машина" : "Изменить машину";
+        _isNew = isNew;
+        ApplyLanguage();
+        Loc.LanguageChanged += ApplyLanguage;
+        Closed += (_, _) => Loc.LanguageChanged -= ApplyLanguage;
 
         foreach (var box in new[] { NameBox, HostBox, PortBox, DomainBox, UserBox })
         {
@@ -35,17 +39,20 @@ internal sealed partial class ProfileEditWindow : Window
         Loaded += (_, _) => HostBox.Focus();
     }
 
+    private void ApplyLanguage() =>
+        Header.Title = _isNew ? Loc.T("profile.newTitle") : Loc.T("profile.editTitle");
+
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(HostBox.Text))
         {
-            MessageWindow.Info(this, "RabbitRDP", "Поле «Сервер» обязательно.");
+            MessageWindow.Info(this, "RabbitRDP", Loc.T("settings.error.serverRequired"));
             return;
         }
 
         if (!int.TryParse(PortBox.Text.Trim(), out var port) || port is < 1 or > 65535)
         {
-            MessageWindow.Info(this, "RabbitRDP", "Порт должен быть числом 1–65535.");
+            MessageWindow.Info(this, "RabbitRDP", Loc.T("settings.error.portRange"));
             return;
         }
 

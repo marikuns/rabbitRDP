@@ -30,10 +30,21 @@ public partial class ChromeHeader : UserControl
         }
     }
 
+    public static readonly DependencyProperty TitleProperty =
+        DependencyProperty.Register(nameof(Title), typeof(string), typeof(ChromeHeader),
+            new PropertyMetadata("", OnTitleChanged));
+
     public string Title
     {
-        get => TitleText.Text;
-        set => TitleText.Text = value;
+        get => (string)GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
+    }
+
+    private static void OnTitleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var header = (ChromeHeader)d;
+        if (header.TitleText is not null)
+            header.TitleText.Text = e.NewValue as string ?? "";
     }
 
     public string Subtitle
@@ -65,13 +76,17 @@ public partial class ChromeHeader : UserControl
         MaximizeButton.Visibility = _canResize ? Visibility.Visible : Visibility.Collapsed;
         _window.StateChanged += OnWindowStateChanged;
         LicenseRuntime.Changed += UpdateTierBadge;
+        Loc.LanguageChanged += OnLanguageChanged;
         UpdateTierBadge();
         UpdateMaximizeButton();
     }
 
+    private void OnLanguageChanged() => UpdateMaximizeButton();
+
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         LicenseRuntime.Changed -= UpdateTierBadge;
+        Loc.LanguageChanged -= OnLanguageChanged;
         if (_window is not null)
             _window.StateChanged -= OnWindowStateChanged;
         _window = null;
@@ -105,7 +120,7 @@ public partial class ChromeHeader : UserControl
     {
         var maximized = _window?.WindowState == WindowState.Maximized;
         MaximizeGlyph.Text = maximized ? "\uE923" : "\uE922";
-        MaximizeButton.ToolTip = maximized ? "Восстановить" : "Развернуть";
+        MaximizeButton.ToolTip = maximized ? Loc.T("chrome.restore") : Loc.T("chrome.maximize");
     }
 
     private void Root_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)

@@ -40,6 +40,7 @@ public partial class App : Application
         var (root, profile, monitors) = ConfigLoader.Load(configPath);
 
         Log.Init("rabbitrdp");
+        Loc.Initialize(root.Language);
         Log.WriteRaw("INFO", $"RabbitRDP starting, config: {configPath}");
         Log.WriteRaw("INFO",
             $"saved machines: {root.Connections.Count}{(root.Connections.Count > 0 ? $", last: '{root.LastConnection}'" : "")}");
@@ -81,7 +82,7 @@ public partial class App : Application
             catch (Exception ex)
             {
                 Log.WriteRaw("FATAL", $"start failed: {ex}");
-                MessageWindow.Info(null, "RabbitRDP — ошибка запуска", ex.Message);
+                MessageWindow.Info(null, Loc.T("app.startupErrorTitle"), ex.Message);
                 Shutdown();
                 return;
             }
@@ -93,28 +94,42 @@ public partial class App : Application
 
     private void CreateTray()
     {
+        _tray = new WinForms.NotifyIcon
+        {
+            Icon = LoadAppIcon(),
+            Text = "RabbitRDP",
+            ContextMenuStrip = BuildTrayMenu(),
+            Visible = true,
+        };
+        _tray.DoubleClick += (_, _) => SettingsWindow.ShowSingle(_controller!);
+        Loc.LanguageChanged += RebuildTrayMenu;
+    }
+
+    private WinForms.ContextMenuStrip BuildTrayMenu()
+    {
         var menu = new WinForms.ContextMenuStrip();
-        menu.Items.Add("Подключения…", null, (_, _) => ConnectionsWindow.ShowSingle(_controller!));
-        menu.Items.Add("Настройки…", null, (_, _) => SettingsWindow.ShowSingle(_controller!));
-        menu.Items.Add("Переподключиться", null, (_, _) =>
+        menu.Items.Add(Loc.T("tray.connections"), null, (_, _) => ConnectionsWindow.ShowSingle(_controller!));
+        menu.Items.Add(Loc.T("tray.settings"), null, (_, _) => SettingsWindow.ShowSingle(_controller!));
+        menu.Items.Add(Loc.T("tray.reconnect"), null, (_, _) =>
         {
             var cfg = _controller!.Config;
             _controller.SaveConfig();
             _controller.Reconnect(cfg);
         });
-        menu.Items.Add("Панель управления", null, (_, _) => _controller!.ToggleControlBar(null));
-        menu.Items.Add("Лицензия…", null, (_, _) => LicenseWindow.ShowSingle());
+        menu.Items.Add(Loc.T("tray.controlBar"), null, (_, _) => _controller!.ToggleControlBar(null));
+        menu.Items.Add(Loc.T("tray.license"), null, (_, _) => LicenseWindow.ShowSingle());
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add("Выход", null, (_, _) => ExitApp());
+        menu.Items.Add(Loc.T("tray.exit"), null, (_, _) => ExitApp());
+        return menu;
+    }
 
-        _tray = new WinForms.NotifyIcon
-        {
-            Icon = LoadAppIcon(),
-            Text = "RabbitRDP",
-            ContextMenuStrip = menu,
-            Visible = true,
-        };
-        _tray.DoubleClick += (_, _) => SettingsWindow.ShowSingle(_controller!);
+    private void RebuildTrayMenu()
+    {
+        if (_tray is null)
+            return;
+        var previous = _tray.ContextMenuStrip;
+        _tray.ContextMenuStrip = BuildTrayMenu();
+        previous?.Dispose();
     }
 
     private static System.Drawing.Icon LoadAppIcon()
@@ -164,6 +179,7 @@ public partial class App : Application
 
         Log.WriteRaw("INFO", "application exit");
         KeyboardHook.Uninstall();
+        Loc.LanguageChanged -= RebuildTrayMenu;
         if (_tray is not null)
         {
             _tray.Visible = false;

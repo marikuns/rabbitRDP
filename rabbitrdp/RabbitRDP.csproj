@@ -35,6 +35,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- external language files: read from locales\ at startup; en.json is also embedded as fallback -->
+    <None Update="locales\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="locales\en.json" LogicalName="RabbitRDP.locales.en.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Licensing\RabbitRDP.Licensing\RabbitRDP.Licensing.csproj" />
   </ItemGroup>
 

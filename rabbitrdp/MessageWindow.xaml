@@ -22,7 +22,7 @@
 
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"
                         Margin="22,0,22,18">
-                <Button x:Name="CancelButton" Content="Отмена" Style="{StaticResource GhostButton}"
+                <Button x:Name="CancelButton" Content="{local:Loc common.cancel}" Style="{StaticResource GhostButton}"
                         Width="96" Margin="0,0,8,0" Click="Cancel_Click" />
                 <Button x:Name="OkButton" Content="OK" Style="{StaticResource PrimaryButton}"
                         Width="110" Click="Ok_Click" />

@@ -21,10 +21,28 @@ internal partial class GlobalSettingsWindow : Window
     {
         InitializeComponent();
         _controller = controller;
+        PopulateLanguageOptions();
         AutoConnectCheck.IsChecked = controller.Root.AutoConnectLast;
         DebugPreviewCheck.IsChecked = controller.Root.DebugPreview;
         _buttons = ControlBarButtonCatalog.Normalize(controller.Root.ControlBarButtons);
         BuildButtonRows();
+    }
+
+    private sealed record LanguageChoice(string Code, string Name);
+
+    private void PopulateLanguageOptions()
+    {
+        var choices = new List<LanguageChoice> { new("", Loc.T("global.languageAuto")) };
+        foreach (var language in Loc.AvailableLanguages)
+            choices.Add(new LanguageChoice(language.Code, language.Name));
+
+        LanguageCombo.ItemsSource = choices;
+        LanguageCombo.DisplayMemberPath = nameof(LanguageChoice.Name);
+
+        var current = _controller.Root.Language ?? "";
+        LanguageCombo.SelectedItem = choices.FirstOrDefault(c =>
+                                         string.Equals(c.Code, current, StringComparison.OrdinalIgnoreCase))
+                                     ?? choices[0];
     }
 
     public static void ShowDialog(WpfAppController controller, Window? owner) =>
@@ -66,7 +84,7 @@ internal partial class GlobalSettingsWindow : Window
                 Cursor = Cursors.SizeAll,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 8, 0),
-                ToolTip = "Перетащите, чтобы изменить порядок",
+                ToolTip = Loc.T("global.buttons.dragHint"),
             };
             Grid.SetColumn(grip, 0);
             grid.Children.Add(grip);
@@ -79,8 +97,8 @@ internal partial class GlobalSettingsWindow : Window
                 IsEnabled = !definition.AlwaysVisible,
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = definition.AlwaysVisible
-                    ? "Всегда видна; можно менять только порядок"
-                    : "Показывать кнопку на панели",
+                    ? Loc.T("global.buttons.alwaysVisibleHint")
+                    : Loc.T("global.buttons.showHint"),
             };
             check.Checked += (_, _) => state.Visible = true;
             check.Unchecked += (_, _) => state.Visible = false;
@@ -280,12 +298,15 @@ internal partial class GlobalSettingsWindow : Window
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         _controller.Root.AutoConnectLast = AutoConnectCheck.IsChecked == true;
+        _controller.Root.Language = (LanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "";
         _controller.ApplyDebugPreview(DebugPreviewCheck.IsChecked == true);
         _controller.Root.ControlBarButtons = ControlBarButtonCatalog.Normalize(_buttons);
         _controller.ApplyControlBarButtons();
         _controller.SaveRoot();
+        Loc.SetLanguage(_controller.Root.Language);
         Log.WriteRaw("INFO",
             $"global settings: autoConnectLast={_controller.Root.AutoConnectLast}, " +
+            $"language='{_controller.Root.Language}', " +
             $"debugPreview={_controller.Root.DebugPreview}, " +
             $"controlBarButtons={_controller.Root.ControlBarButtons?.Count ?? 0}");
         DialogResult = true;

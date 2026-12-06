@@ -1,6 +1,7 @@
 <UserControl x:ClassModifier="internal" x:Class="RabbitRDP.ControlBarView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RabbitRDP"
              Background="{x:Null}"
              Focusable="False"
              SnapsToDevicePixels="True"
@@ -83,37 +84,37 @@
             </Border.Effect>
             <StackPanel x:Name="PanelStack" Orientation="Horizontal">
                 <Border x:Name="DragGrip" Width="20" Height="32" Background="Transparent"
-                        Cursor="SizeAll" ToolTip="Перетащить панель" VerticalAlignment="Center">
+                        Cursor="SizeAll" ToolTip="{local:Loc controlbar.drag}" VerticalAlignment="Center">
                     <TextBlock Text="⠿" FontSize="14" Foreground="{StaticResource Muted}"
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
                 <Button x:Name="ConnectionsButton" Content="&#xE8F4;"
-                        Style="{StaticResource BarIconButton}" ToolTip="Подключения" />
+                        Style="{StaticResource BarIconButton}" ToolTip="{local:Loc controlbar.connections}" />
                 <Button x:Name="SettingsButton" Content="&#xE713;"
-                        Style="{StaticResource BarIconButton}" ToolTip="Настройки машины" />
+                        Style="{StaticResource BarIconButton}" ToolTip="{local:Loc controlbar.settings}" />
                 <Border x:Name="ButtonSeparator" Style="{StaticResource BarSeparator}" />
                 <Button x:Name="FullscreenButton" Content="&#xE740;"
                         Style="{StaticResource BarIconButton}"
-                        ToolTip="Развернуть/восстановить это окно (Ctrl+F11)" />
+                        ToolTip="{local:Loc controlbar.fullscreen}" />
                 <Button x:Name="MinimizeButton" Content="&#xE921;"
                         Style="{StaticResource BarIconButton}"
-                        ToolTip="Свернуть это окно" />
+                        ToolTip="{local:Loc controlbar.minimize}" />
                 <Button x:Name="AlwaysOnTopButton" Content="&#xE718;"
                         Style="{StaticResource BarIconButton}"
-                        ToolTip="Закрепить поверх всех окон" />
+                        ToolTip="{local:Loc controlbar.pin}" />
                 <Button x:Name="FitButton" Content="&#xE9A6;"
                         Style="{StaticResource BarIconButton}"
-                        ToolTip="Переключить вписывание: contain / stretch" />
+                        ToolTip="{local:Loc controlbar.fit}" />
                 <Button x:Name="SizeToWindowButton" Content="&#x2922;"
                         FontFamily="Segoe UI Symbol"
                         Style="{StaticResource BarIconButton}"
-                        ToolTip="Сделать монитор равным видимой области окна (с переподключением)" />
+                        ToolTip="{local:Loc controlbar.sizeToWindow}" />
                 <Button x:Name="ReconnectButton" Content="&#xE72C;"
                         Style="{StaticResource BarIconButton}"
-                        ToolTip="Переподключиться с текущими настройками" />
+                        ToolTip="{local:Loc controlbar.reconnect}" />
                 <Button x:Name="DisconnectButton" Content="&#xE8BB;"
                         Style="{StaticResource BarDangerButton}"
-                        ToolTip="Закрыть это окно" />
+                        ToolTip="{local:Loc controlbar.close}" />
             </StackPanel>
         </Border>
 

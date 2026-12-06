@@ -136,6 +136,8 @@ public sealed class AppConfig
     public bool AutoConnectLast { get; set; }
     /// <summary>Global: show the debug preview window (thumbnail of the whole frame, Ctrl+F12).</summary>
     public bool DebugPreview { get; set; }
+    /// <summary>Global UI language code (e.g. "en", "ru"); empty = system auto selection.</summary>
+    public string Language { get; set; } = "";
     /// <summary>Global: ordered control-bar buttons with visibility (absent = defaults).</summary>
     public List<ControlBarButtonState>? ControlBarButtons { get; set; }
     /// <summary>Master-password KDF parameters and verifier (no secrets).</summary>

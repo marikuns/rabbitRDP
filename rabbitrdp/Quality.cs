@@ -92,13 +92,13 @@ public static class QualityPresets
 
     public static readonly string[] All = [Lan, Internet, Low, Custom];
 
-    public static string DisplayName(string? profile) => profile?.Trim().ToLowerInvariant() switch
+    public static string DisplayName(string? profile) => Loc.T(profile?.Trim().ToLowerInvariant() switch
     {
-        Internet => "Интернет",
-        Low => "Слабый канал",
-        Custom => "Свой",
-        _ => "LAN",
-    };
+        Internet => "settings.quality.internet",
+        Low => "settings.quality.low",
+        Custom => "settings.quality.custom",
+        _ => "settings.quality.lan",
+    });
 
     public static void Apply(ConnectionProfile profile, string preset)
     {

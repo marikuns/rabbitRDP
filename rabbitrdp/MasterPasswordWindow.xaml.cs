@@ -14,15 +14,9 @@ internal sealed partial class MasterPasswordWindow : Window
         InitializeComponent();
         _create = create;
 
-        Header.Title = create ? "Создание мастер-пароля" : "Мастер-пароль";
-        PromptText.Text = create
-            ? "Придумайте мастер-пароль для сохранённых паролей подключений."
-            : "Введите мастер-пароль, чтобы расшифровать сохранённые пароли.";
-        ConfirmPanel.Visibility = create ? Visibility.Visible : Visibility.Collapsed;
-        HintText.Text = create
-            ? "Минимум 8 символов. Мастер-пароль не хранится на диске; " +
-              "при утере сохранённые пароли придётся ввести заново."
-            : "Мастер-пароль не хранится на диске.";
+        ApplyLanguage();
+        Loc.LanguageChanged += ApplyLanguage;
+        Closed += (_, _) => Loc.LanguageChanged -= ApplyLanguage;
 
         if (!string.IsNullOrEmpty(error))
         {
@@ -31,6 +25,18 @@ internal sealed partial class MasterPasswordWindow : Window
         }
 
         Loaded += (_, _) => PasswordBox.Focus();
+    }
+
+    private void ApplyLanguage()
+    {
+        Header.Title = _create ? Loc.T("master.createTitle") : Loc.T("master.title");
+        PromptText.Text = _create
+            ? Loc.T("master.promptCreate")
+            : Loc.T("master.promptUnlock");
+        ConfirmPanel.Visibility = _create ? Visibility.Visible : Visibility.Collapsed;
+        HintText.Text = _create
+            ? Loc.T("master.hintCreate")
+            : Loc.T("master.hintUnlock");
     }
 
     public static string? AskUnlock(Window? owner, string? error = null)
@@ -56,7 +62,7 @@ internal sealed partial class MasterPasswordWindow : Window
         var password = PasswordBox.Password;
         if (string.IsNullOrEmpty(password))
         {
-            ShowError("Введите мастер-пароль.");
+            ShowError(Loc.T("master.error.empty"));
             return;
         }
 
@@ -64,12 +70,12 @@ internal sealed partial class MasterPasswordWindow : Window
         {
             if (password.Length < 8)
             {
-                ShowError("Мастер-пароль должен быть не короче 8 символов.");
+                ShowError(Loc.T("master.error.tooShort"));
                 return;
             }
             if (ConfirmBox.Password != password)
             {
-                ShowError("Пароли не совпадают.");
+                ShowError(Loc.T("master.error.mismatch"));
                 return;
             }
         }

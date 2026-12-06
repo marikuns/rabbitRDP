@@ -31,7 +31,7 @@ internal sealed partial class SettingsWindow : Window
     private readonly PasswordBox _password = new();
     private readonly CheckBox _savePassword = new()
     {
-        Content = "Сохранять пароль (шифруется мастер-паролем)",
+        Content = Loc.T("settings.connection.savePassword"),
     };
     private bool _syncingPassword;
     private bool _passwordEdited;
@@ -45,18 +45,19 @@ internal sealed partial class SettingsWindow : Window
     private readonly TextBox _my = new() { Width = 76 };
     private readonly TextBox _mw = new() { Width = 84 };
     private readonly TextBox _mh = new() { Width = 84 };
-    private readonly CheckBox _mPrimary = new() { Content = "Основной", VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly CheckBox _mPrimary = new() { Content = Loc.T("settings.monitors.primary"), VerticalAlignment = VerticalAlignment.Bottom };
     private ToggleButton _modeAutoPill = null!;
     private ToggleButton _modeCustomPill = null!;
     private bool _customMode;
     private List<MonitorRow>? _savedCustom;
     private bool _syncingFields;
+    private bool _monitorGlueWired;
 
     // display
     private ToggleButton _fitContain = null!;
     private ToggleButton _fitStretch = null!;
-    private readonly CheckBox _remoteCursor = new() { Content = "Показывать удалённый курсор (форма, hotspot, скрытие)" };
-    private readonly CheckBox _borderOverlay = new() { Content = "Тонкая рамка поверх изображения (визуальный маркер RDP)" };
+    private readonly CheckBox _remoteCursor = new() { Content = Loc.T("settings.display.remoteCursor") };
+    private readonly CheckBox _borderOverlay = new() { Content = Loc.T("settings.display.borderOverlay") };
     private readonly TextBox _borderColor = new() { Width = 110 };
     private readonly Border _colorSwatch = new()
     {
@@ -72,10 +73,10 @@ internal sealed partial class SettingsWindow : Window
     private readonly TextBox _watermark = new() { Width = 260 };
 
     // audio / advanced
-    private readonly CheckBox _audio = new() { Content = "Звук: воспроизведение с сервера" };
-    private readonly CheckBox _mic = new() { Content = "Микрофон: передача на сервер (audin)" };
-    private readonly CheckBox _udp = new() { Content = "RDP-UDP мультитранспорт (experimental)" };
-    private readonly CheckBox _clipboard = new() { Content = "Общий буфер обмена" };
+    private readonly CheckBox _audio = new() { Content = Loc.T("settings.audio.playback") };
+    private readonly CheckBox _mic = new() { Content = Loc.T("settings.audio.microphone") };
+    private readonly CheckBox _udp = new() { Content = Loc.T("settings.traffic.udp") };
+    private readonly CheckBox _clipboard = new() { Content = Loc.T("settings.traffic.clipboard") };
     private readonly TextBox _frameAck = new() { Width = 76 };
     private readonly ToggleButton[] _logPills = new ToggleButton[5];
     private static readonly string[] LogLevels = ["trace", "debug", "info", "warn", "error"];
@@ -85,15 +86,16 @@ internal sealed partial class SettingsWindow : Window
     private readonly ToggleButton[] _depthPills = new ToggleButton[2];
     private readonly ToggleButton[] _gfxPills = new ToggleButton[4];
     private readonly ToggleButton[] _scalePills = new ToggleButton[3];
-    private readonly CheckBox _noWallpaper = new() { Content = "Отключить обои" };
-    private readonly CheckBox _noDrag = new() { Content = "Отключить перетаскивание окон" };
-    private readonly CheckBox _noAnims = new() { Content = "Отключить анимации меню" };
-    private readonly CheckBox _noThemes = new() { Content = "Отключить темы оформления" };
-    private readonly CheckBox _fontSmoothing = new() { Content = "Сглаживание шрифтов" };
-    private readonly CheckBox _composition = new() { Content = "Композиция рабочего стола (Aero)" };
+    private readonly CheckBox _noWallpaper = new() { Content = Loc.T("settings.reduce.wallpaper") };
+    private readonly CheckBox _noDrag = new() { Content = Loc.T("settings.reduce.drag") };
+    private readonly CheckBox _noAnims = new() { Content = Loc.T("settings.reduce.anims") };
+    private readonly CheckBox _noThemes = new() { Content = Loc.T("settings.reduce.themes") };
+    private readonly CheckBox _fontSmoothing = new() { Content = Loc.T("settings.reduce.fontSmoothing") };
+    private readonly CheckBox _composition = new() { Content = Loc.T("settings.reduce.composition") };
     private readonly TextBox _maxFps = new() { Width = 76 };
     private string _qualityProfile = QualityPresets.Lan;
     private bool _syncingQuality;
+    private bool _qualityEventsWired;
 
     public SettingsWindow(WpfAppController controller, ConnectionProfile target)
     {
@@ -105,8 +107,8 @@ internal sealed partial class SettingsWindow : Window
             if (!_syncingPassword)
                 _passwordEdited = true;
         };
-        Title = $"RabbitRDP — настройки: {ConfigLoader.DisplayName(target)}";
-        Header.Title = "Настройки";
+        Title = Loc.F("settings.windowTitleWithProfile", ConfigLoader.DisplayName(target));
+        Header.Title = Loc.T("settings.header");
         Header.Subtitle = ConfigLoader.DisplayName(target);
 
         StyleInputs();
@@ -115,7 +117,143 @@ internal sealed partial class SettingsWindow : Window
         LoadValues();
         SelectSection(0);
 
-        Closed += (_, _) => _openInstance = null;
+        Loc.LanguageChanged += OnLanguageChanged;
+        Closed += (_, _) =>
+        {
+            Loc.LanguageChanged -= OnLanguageChanged;
+            _openInstance = null;
+        };
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (Dispatcher.HasShutdownStarted)
+            return;
+        Dispatcher.BeginInvoke(new Action(Relocalize));
+    }
+
+    /// <summary>
+    /// Rebuilds the code-generated settings UI after a live language change while
+    /// keeping the current edits, selected section and monitor layout.
+    /// </summary>
+    private void Relocalize()
+    {
+        var section = _currentSection;
+        var depth = SelectedPill(_depthPills);
+        var gfx = SelectedPill(_gfxPills);
+        var scale = SelectedPill(_scalePills);
+        var fit = _fitStretch.IsChecked == true ? 1 : 0;
+        var log = CheckedIndex(_logPills);
+
+        UpdateControlTexts();
+        DetachReusableControls();
+
+        _sections.Clear();
+        NavPanel.Children.Clear();
+        ContentPanel.Children.Clear();
+        _monitorToolbar.Children.Clear();
+        _monitorFields.Children.Clear();
+
+        BuildSections();
+        WireQualityEvents();
+
+        SyncQualityPills();
+        SetPillGroup(_depthPills, depth);
+        SetPillGroup(_gfxPills, gfx);
+        SetPillGroup(_scalePills, scale);
+        SetFit(fit);
+        SetLogLevel(log < 0 ? 2 : log);
+        _modeAutoPill.IsChecked = !_customMode;
+        _modeCustomPill.IsChecked = _customMode;
+        _editor.IsEnabled = _customMode;
+        _monitorToolbar.IsEnabled = _customMode;
+        _monitorFields.IsEnabled = _customMode;
+        SyncMonitorFields();
+
+        Title = Loc.F("settings.windowTitleWithProfile", ConfigLoader.DisplayName(_target));
+        Header.Title = Loc.T("settings.header");
+        SelectSection(section);
+    }
+
+    private void UpdateControlTexts()
+    {
+        _savePassword.Content = Loc.T("settings.connection.savePassword");
+        _mPrimary.Content = Loc.T("settings.monitors.primary");
+        _remoteCursor.Content = Loc.T("settings.display.remoteCursor");
+        _borderOverlay.Content = Loc.T("settings.display.borderOverlay");
+        _audio.Content = Loc.T("settings.audio.playback");
+        _mic.Content = Loc.T("settings.audio.microphone");
+        _udp.Content = Loc.T("settings.traffic.udp");
+        _clipboard.Content = Loc.T("settings.traffic.clipboard");
+        _noWallpaper.Content = Loc.T("settings.reduce.wallpaper");
+        _noDrag.Content = Loc.T("settings.reduce.drag");
+        _noAnims.Content = Loc.T("settings.reduce.anims");
+        _noThemes.Content = Loc.T("settings.reduce.themes");
+        _fontSmoothing.Content = Loc.T("settings.reduce.fontSmoothing");
+        _composition.Content = Loc.T("settings.reduce.composition");
+    }
+
+    private void DetachReusableControls()
+    {
+        Detach(_name);
+        Detach(_host);
+        Detach(_port);
+        Detach(_domain);
+        Detach(_user);
+        Detach(_password);
+        Detach(_savePassword);
+        Detach(_editor);
+        Detach(_monitorToolbar);
+        Detach(_monitorFields);
+        Detach(_mx);
+        Detach(_my);
+        Detach(_mw);
+        Detach(_mh);
+        Detach(_mPrimary);
+        Detach(_remoteCursor);
+        Detach(_borderOverlay);
+        Detach(_borderColor);
+        Detach(_colorSwatch);
+        Detach(_borderThickness);
+        Detach(_watermark);
+        Detach(_audio);
+        Detach(_mic);
+        Detach(_udp);
+        Detach(_clipboard);
+        Detach(_frameAck);
+        Detach(_maxFps);
+        Detach(_noWallpaper);
+        Detach(_noDrag);
+        Detach(_noAnims);
+        Detach(_noThemes);
+        Detach(_fontSmoothing);
+        Detach(_composition);
+    }
+
+    private static void Detach(FrameworkElement element)
+    {
+        switch (element.Parent)
+        {
+            case Panel panel:
+                panel.Children.Remove(element);
+                break;
+            case Decorator decorator:
+                decorator.Child = null;
+                break;
+            case ContentControl content:
+                content.Content = null;
+                break;
+        }
+    }
+
+    private static int CheckedIndex(ToggleButton[] group)
+    {
+        for (var i = 0; i < group.Length; i++)
+        {
+            if (group[i].IsChecked == true)
+                return i;
+        }
+        return -1;
     }
 
     private bool IsTargetActive =>
@@ -162,12 +300,12 @@ internal sealed partial class SettingsWindow : Window
 
     private void BuildSections()
     {
-        BuildConnectionSection(AddSection("Подключение", "\uE774"));
-        BuildMonitorsSection(AddSection("Мониторы", "\uE7F4"));
-        BuildDisplaySection(AddSection("Отображение", "\uE790"));
-        BuildQualitySection(AddSection("Сеть и качество", "\uE968"));
-        BuildAudioSection(AddSection("Звук", "\uE767"));
-        BuildAdvancedSection(AddSection("Продвинутые", "\uE713"));
+        BuildConnectionSection(AddSection(Loc.T("settings.section.connection"), "\uE774"));
+        BuildMonitorsSection(AddSection(Loc.T("settings.section.monitors"), "\uE7F4"));
+        BuildDisplaySection(AddSection(Loc.T("settings.section.display"), "\uE790"));
+        BuildQualitySection(AddSection(Loc.T("settings.section.quality"), "\uE968"));
+        BuildAudioSection(AddSection(Loc.T("settings.section.audio"), "\uE767"));
+        BuildAdvancedSection(AddSection(Loc.T("settings.section.advanced"), "\uE713"));
     }
 
     private StackPanel AddSection(string title, string glyph)
@@ -317,26 +455,26 @@ internal sealed partial class SettingsWindow : Window
 
     private void BuildConnectionSection(StackPanel panel)
     {
-        var card = Card(panel, "Машина", "Как машина отображается в списке подключений и в заголовке окон.");
-        AddField(card, "Название:", _name);
-        AddField(card, "Сервер:", _host);
-        AddField(card, "Порт:", _port, inputWidth: 90);
-        AddField(card, "Домен:", _domain);
-        AddField(card, "Пользователь:", _user);
-        AddField(card, "Пароль:", _password);
+        var card = Card(panel, Loc.T("settings.connection.cardTitle"),
+            Loc.T("settings.connection.cardSubtitle"));
+        AddField(card, Loc.T("settings.field.name"), _name);
+        AddField(card, Loc.T("settings.field.server"), _host);
+        AddField(card, Loc.T("settings.field.port"), _port, inputWidth: 90);
+        AddField(card, Loc.T("settings.field.domain"), _domain);
+        AddField(card, Loc.T("settings.field.user"), _user);
+        AddField(card, Loc.T("settings.field.password"), _password);
         AddWide(card, _savePassword);
-        AddHint(card, "Пароль шифруется мастер-паролем (AES-256-GCM); мастер-пароль не хранится. " +
-                      "Изменить креды и раскладку можно здесь; для применения нужен реконнект.");
+        AddHint(card, Loc.T("settings.connection.hint"));
     }
 
     private void BuildMonitorsSection(StackPanel panel)
     {
-        var card = Card(panel, "Раскладка экранов",
-            "Виртуальный рабочий стол объявляется серверу. Тяните экраны прямо на канвасе — края магнитно прилипают друг к другу.");
+        var card = Card(panel, Loc.T("settings.monitors.cardTitle"),
+            Loc.T("settings.monitors.cardSubtitle"));
 
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
-        _modeAutoPill = Pill("Зеркалировать локальные", () => SetMonitorMode(false, fromUi: true));
-        _modeCustomPill = Pill("Своя раскладка", () => SetMonitorMode(true, fromUi: true));
+        _modeAutoPill = Pill(Loc.T("settings.monitors.modeAuto"), () => SetMonitorMode(false, fromUi: true));
+        _modeCustomPill = Pill(Loc.T("settings.monitors.modeCustom"), () => SetMonitorMode(true, fromUi: true));
         modes.Children.Add(_modeAutoPill);
         modes.Children.Add(_modeCustomPill);
         card.Children.Add(modes);
@@ -347,11 +485,11 @@ internal sealed partial class SettingsWindow : Window
         add.Click += (_, _) => AddMonitor();
         var del = new Button { Content = "−", Style = (Style)FindResource("SecondaryButton"), Width = 36, Padding = new Thickness(0), Margin = new Thickness(6, 0, 0, 0) };
         del.Click += (_, _) => RemoveMonitor();
-        var copy = new Button { Content = "Скопировать локальные", Style = (Style)FindResource("GhostButton"), Margin = new Thickness(8, 0, 0, 0) };
+        var copy = new Button { Content = Loc.T("settings.monitors.copyLocal"), Style = (Style)FindResource("GhostButton"), Margin = new Thickness(8, 0, 0, 0) };
         copy.Click += (_, _) => FillLocalMonitors();
         var hint = new TextBlock
         {
-            Text = "двойной клик по экрану — сделать основным",
+            Text = Loc.T("settings.monitors.doubleClickHint"),
             Foreground = new SolidColorBrush(Color.FromRgb(0x6E, 0x6E, 0x7A)),
             FontSize = 11,
             VerticalAlignment = VerticalAlignment.Center,
@@ -365,7 +503,7 @@ internal sealed partial class SettingsWindow : Window
 
         var fieldsCaption = new TextBlock
         {
-            Text = "Выбранный экран",
+            Text = Loc.T("settings.monitors.selectedScreen"),
             Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0x94, 0x9F)),
             FontSize = 11.5,
             Margin = new Thickness(0, 0, 0, 8),
@@ -374,34 +512,35 @@ internal sealed partial class SettingsWindow : Window
 
         _monitorFields.Children.Add(LabeledBox("X", _mx));
         _monitorFields.Children.Add(LabeledBox("Y", _my));
-        _monitorFields.Children.Add(LabeledBox("Ширина", _mw));
-        _monitorFields.Children.Add(LabeledBox("Высота", _mh));
+        _monitorFields.Children.Add(LabeledBox(Loc.T("settings.monitors.width"), _mw));
+        _monitorFields.Children.Add(LabeledBox(Loc.T("settings.monitors.height"), _mh));
         _mPrimary.Margin = new Thickness(6, 18, 0, 0);
         _monitorFields.Children.Add(_mPrimary);
         card.Children.Add(_monitorFields);
 
         _editor.Attach(_monitors);
-        _editor.SelectionChanged += SyncMonitorFields;
-        _editor.LayoutChanged += SyncMonitorFields;
-
-        _mx.TextChanged += (_, _) => ApplyMonitorField(_mx, v => SelectedRow()!.X = v);
-        _my.TextChanged += (_, _) => ApplyMonitorField(_my, v => SelectedRow()!.Y = v);
-        _mw.TextChanged += (_, _) => ApplyMonitorField(_mw, v => SelectedRow()!.Width = Math.Max(1, v));
-        _mh.TextChanged += (_, _) => ApplyMonitorField(_mh, v => SelectedRow()!.Height = Math.Max(1, v));
-        _mx.LostFocus += (_, _) => NormalizeEditorLayout();
-        _my.LostFocus += (_, _) => NormalizeEditorLayout();
-        _mPrimary.Click += (_, _) =>
+        if (!_monitorGlueWired)
         {
-            if (_syncingFields || SelectedRow() is not { } row)
-                return;
-            row.Primary = _mPrimary.IsChecked == true;
-            SyncMonitorFields();
-        };
+            _monitorGlueWired = true;
+            _editor.SelectionChanged += SyncMonitorFields;
+            _editor.LayoutChanged += SyncMonitorFields;
 
-        AddHint(card, "Минимум 200×200, максимум 8192 по стороне, до 16 мониторов. " +
-                      "Раскладка автоматически прижимается к осям (0,0), отрицательных координат не остаётся. " +
-                      "Изменения раскладки вступают после переподключения; смена раскладки может переставить " +
-                      "развёрнутые окна на сервере.");
+            _mx.TextChanged += (_, _) => ApplyMonitorField(_mx, v => SelectedRow()!.X = v);
+            _my.TextChanged += (_, _) => ApplyMonitorField(_my, v => SelectedRow()!.Y = v);
+            _mw.TextChanged += (_, _) => ApplyMonitorField(_mw, v => SelectedRow()!.Width = Math.Max(1, v));
+            _mh.TextChanged += (_, _) => ApplyMonitorField(_mh, v => SelectedRow()!.Height = Math.Max(1, v));
+            _mx.LostFocus += (_, _) => NormalizeEditorLayout();
+            _my.LostFocus += (_, _) => NormalizeEditorLayout();
+            _mPrimary.Click += (_, _) =>
+            {
+                if (_syncingFields || SelectedRow() is not { } row)
+                    return;
+                row.Primary = _mPrimary.IsChecked == true;
+                SyncMonitorFields();
+            };
+        }
+
+        AddHint(card, Loc.T("settings.monitors.hint"));
     }
 
     private static StackPanel LabeledBox(string label, TextBox box)
@@ -420,17 +559,17 @@ internal sealed partial class SettingsWindow : Window
 
     private void BuildDisplaySection(StackPanel panel)
     {
-        var card = Card(panel, "Изображение", "Применяется на лету, без переподключения.");
+        var card = Card(panel, Loc.T("settings.display.cardTitle"), Loc.T("settings.display.cardSubtitle"));
 
         var fitRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
-        _fitContain = Pill("Contain — вписать с пропорциями", () => SetFit(0));
-        _fitStretch = Pill("Stretch — растянуть", () => SetFit(1));
+        _fitContain = Pill(Loc.T("settings.display.fitContain"), () => SetFit(0));
+        _fitStretch = Pill(Loc.T("settings.display.fitStretch"), () => SetFit(1));
         fitRow.Children.Add(_fitContain);
         fitRow.Children.Add(_fitStretch);
         var fitLine = new StackPanel();
         fitLine.Children.Add(new TextBlock
         {
-            Text = "Вписывание",
+            Text = Loc.T("settings.display.fit"),
             Foreground = new SolidColorBrush(Color.FromRgb(0x94, 0x94, 0x9F)),
             FontSize = 11.5,
             Margin = new Thickness(0, 0, 0, 6),
@@ -439,8 +578,8 @@ internal sealed partial class SettingsWindow : Window
         card.Children.Add(fitLine);
         AddWide(card, _remoteCursor);
 
-        var overlay = Card(panel, "Идентификация RDP",
-            "Рамка и ватермарк рисуются поверх изображения и сразу дают понять, что это RDP-сессия.");
+        var overlay = Card(panel, Loc.T("settings.display.overlayTitle"),
+            Loc.T("settings.display.overlaySubtitle"));
         AddWide(overlay, _borderOverlay);
 
         var colorRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -459,26 +598,32 @@ internal sealed partial class SettingsWindow : Window
         colorRow.Children.Add(_borderColor);
         colorRow.Children.Add(_colorSwatch);
         colorRow.Children.Add(pick);
-        AddField(overlay, "Цвет рамки/ватермарка:", colorRow);
-        AddField(overlay, "Толщина рамки (1–16):", _borderThickness, inputWidth: 76);
-        AddField(overlay, "Ватермарк:", _watermark, inputWidth: 260);
-        AddHint(overlay, "Пустой текст ватермарка = бейдж выключен.");
+        AddField(overlay, Loc.T("settings.display.borderColor"), colorRow);
+        AddField(overlay, Loc.T("settings.display.borderThickness"), _borderThickness, inputWidth: 76);
+        AddField(overlay, Loc.T("settings.display.watermark"), _watermark, inputWidth: 260);
+        AddHint(overlay, Loc.T("settings.display.watermarkHint"));
     }
 
     private void BuildAudioSection(StackPanel panel)
     {
-        var card = Card(panel, "Звук", "Вступает в силу после переподключения.");
+        var card = Card(panel, Loc.T("settings.audio.cardTitle"), Loc.T("settings.audio.cardSubtitle"));
         AddWide(card, _audio);
         AddWide(card, _mic);
-        AddHint(card, "Серверы часто запрещают захват микрофона политикой — если не работает, проверьте политики RDP на машине.");
+        AddHint(card, Loc.T("settings.audio.hint"));
     }
 
     private void BuildQualitySection(StackPanel panel)
     {
-        var presets = Card(panel, "Профиль качества",
-            "Пресет задаёт весь набор параметров. Ручная правка любого поля переключает профиль в «Свой».");
+        var presets = Card(panel, Loc.T("settings.quality.cardTitle"),
+            Loc.T("settings.quality.cardSubtitle"));
         var presetRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4) };
-        var names = new[] { "LAN", "Интернет", "Слабый канал", "Свой" };
+        var names = new[]
+        {
+            Loc.T("settings.quality.lan"),
+            Loc.T("settings.quality.internet"),
+            Loc.T("settings.quality.low"),
+            Loc.T("settings.quality.custom"),
+        };
         for (var i = 0; i < names.Length; i++)
         {
             var index = i;
@@ -486,36 +631,33 @@ internal sealed partial class SettingsWindow : Window
             presetRow.Children.Add(_qualityPills[i]);
         }
         presets.Children.Add(presetRow);
-        AddHint(presets,
-            "LAN: AVC444, 32 бита, 60 FPS. Интернет: AVC420, без обоев и анимаций, 30 FPS. " +
-            "Слабый канал: 16 бит, progressive, без звука, 20 FPS.");
+        AddHint(presets, Loc.T("settings.quality.hint"));
 
-        var traffic = Card(panel, "Трафик", "Серверные параметры: применяются после переподключения.");
+        var traffic = Card(panel, Loc.T("settings.traffic.cardTitle"), Loc.T("settings.traffic.cardSubtitle"));
         var depthRow = new StackPanel { Orientation = Orientation.Horizontal };
-        _depthPills[0] = Pill("32 бита", () => { SetPillGroup(_depthPills, 0); MarkQualityCustom(); });
-        _depthPills[1] = Pill("16 бит", () => { SetPillGroup(_depthPills, 1); MarkQualityCustom(); });
+        _depthPills[0] = Pill(Loc.T("settings.traffic.depth32"), () => { SetPillGroup(_depthPills, 0); MarkQualityCustom(); });
+        _depthPills[1] = Pill(Loc.T("settings.traffic.depth16"), () => { SetPillGroup(_depthPills, 1); MarkQualityCustom(); });
         depthRow.Children.Add(_depthPills[0]);
         depthRow.Children.Add(_depthPills[1]);
-        AddField(traffic, "Глубина цвета:", depthRow);
+        AddField(traffic, Loc.T("settings.traffic.depth"), depthRow);
 
         var gfxRow = new StackPanel { Orientation = Orientation.Horizontal };
-        var gfxNames = new[] { "AVC444", "AVC420", "Progressive", "Выкл." };
+        var gfxNames = new[] { "AVC444", "AVC420", "Progressive", Loc.T("settings.traffic.gfxOff") };
         for (var i = 0; i < gfxNames.Length; i++)
         {
             var index = i;
             _gfxPills[i] = Pill(gfxNames[i], () => { SetPillGroup(_gfxPills, index); MarkQualityCustom(); });
             gfxRow.Children.Add(_gfxPills[i]);
         }
-        AddField(traffic, "GFX-режим:", gfxRow);
-        AddHint(traffic,
-            "AVC444 — лучшее качество; AVC420 — меньше трафик; Progressive — без H.264; Выкл. — только GDI.");
+        AddField(traffic, Loc.T("settings.traffic.gfxMode"), gfxRow);
+        AddHint(traffic, Loc.T("settings.traffic.gfxHint"));
 
-        AddField(traffic, "Frame ack (0–16):", _frameAck, inputWidth: 76);
+        AddField(traffic, Loc.T("settings.traffic.frameAck"), _frameAck, inputWidth: 76);
         AddWide(traffic, _udp);
         AddWide(traffic, _clipboard);
 
-        var reduce = Card(panel, "Снижение трафика",
-            "Отключает серверные эффекты. Вступает в силу после переподключения.");
+        var reduce = Card(panel, Loc.T("settings.reduce.cardTitle"),
+            Loc.T("settings.reduce.cardSubtitle"));
         AddWide(reduce, _noWallpaper);
         AddWide(reduce, _noDrag);
         AddWide(reduce, _noAnims);
@@ -523,25 +665,32 @@ internal sealed partial class SettingsWindow : Window
         AddWide(reduce, _fontSmoothing);
         AddWide(reduce, _composition);
 
-        var client = Card(panel, "Клиент", "Применяется на лету, без переподключения.");
-        AddField(client, "Ограничение FPS (10–120):", _maxFps, inputWidth: 76);
+        var client = Card(panel, Loc.T("settings.client.cardTitle"), Loc.T("settings.client.cardSubtitle"));
+        AddField(client, Loc.T("settings.client.maxFps"), _maxFps, inputWidth: 76);
 
         var scaleRow = new StackPanel { Orientation = Orientation.Horizontal };
-        var scaleNames = new[] { "Высокое", "Низкое", "Nearest" };
+        var scaleNames = new[]
+        {
+            Loc.T("settings.client.scalingHigh"),
+            Loc.T("settings.client.scalingLow"),
+            Loc.T("settings.client.scalingNearest"),
+        };
         for (var i = 0; i < scaleNames.Length; i++)
         {
             var index = i;
             _scalePills[i] = Pill(scaleNames[i], () => { SetPillGroup(_scalePills, index); MarkQualityCustom(); });
             scaleRow.Children.Add(_scalePills[i]);
         }
-        AddField(client, "Масштабирование:", scaleRow);
-        AddHint(client,
-            "FPS ограничивает частоту отрисовки на клиенте, а не сетевой трафик. " +
-            "Трафик регулируют GFX, глубина цвета и отключение эффектов.");
+        AddField(client, Loc.T("settings.client.scaling"), scaleRow);
+        AddHint(client, Loc.T("settings.client.hint"));
     }
 
     private void WireQualityEvents()
     {
+        if (_qualityEventsWired)
+            return;
+        _qualityEventsWired = true;
+
         _frameAck.TextChanged += (_, _) => MarkQualityCustom();
         _maxFps.TextChanged += (_, _) => MarkQualityCustom();
         foreach (var check in new[] { _udp, _clipboard, _audio, _noWallpaper, _noDrag, _noAnims,
@@ -649,7 +798,7 @@ internal sealed partial class SettingsWindow : Window
 
     private void BuildAdvancedSection(StackPanel panel)
     {
-        var log = Card(panel, "Логирование");
+        var log = Card(panel, Loc.T("settings.advanced.logging"));
         var logRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         for (var i = 0; i < LogLevels.Length; i++)
         {
@@ -658,7 +807,7 @@ internal sealed partial class SettingsWindow : Window
             logRow.Children.Add(_logPills[i]);
         }
         log.Children.Add(logRow);
-        AddHint(log, "Подробные уровни (trace/debug) замедляют сессию и быстро растят лог.");
+        AddHint(log, Loc.T("settings.advanced.logHint"));
     }
 
     // ------------------------------------------------------------------
@@ -862,18 +1011,18 @@ internal sealed partial class SettingsWindow : Window
         if (_customMode)
         {
             if (_monitors.Count == 0)
-                return Fail("Раскладка пуста: добавьте хотя бы один монитор.", 1);
+                return Fail(Loc.T("settings.error.emptyLayout"), 1);
             if (_monitors.Count > 16)
-                return Fail("Не больше 16 мониторов (лимит RDP).", 1);
+                return Fail(Loc.T("settings.error.tooManyMonitors"), 1);
             if (_monitors.Any(m => m.Width < 200 || m.Height < 200))
-                return Fail("Все мониторы должны быть не меньше 200×200.", 1);
+                return Fail(Loc.T("settings.error.minMonitorSize"), 1);
             if (_monitors.Any(m => m.Width > 8192 || m.Height > 8192))
-                return Fail("Монитор больше 8192 по стороне — сервер такое не примет.", 1);
+                return Fail(Loc.T("settings.error.maxMonitorSide"), 1);
 
             var bboxW = _monitors.Max(m => m.X + m.Width) - _monitors.Min(m => m.X);
             var bboxH = _monitors.Max(m => m.Y + m.Height) - _monitors.Min(m => m.Y);
             if (bboxW > 32760 || bboxH > 32760)
-                return Fail("Виртуальный десктоп больше 32760 по стороне.", 1);
+                return Fail(Loc.T("settings.error.maxDesktop"), 1);
 
             NormalizePrimary();
             monitors.AddRange(ConfigLoader.NormalizeLayout(
@@ -881,17 +1030,17 @@ internal sealed partial class SettingsWindow : Window
         }
 
         if (string.IsNullOrWhiteSpace(_host.Text))
-            return Fail("Поле «Сервер» обязательно.", 0);
+            return Fail(Loc.T("settings.error.serverRequired"), 0);
         if (!int.TryParse(_port.Text.Trim(), out var port) || port is < 1 or > 65535)
-            return Fail("Порт должен быть числом 1–65535.", 0);
+            return Fail(Loc.T("settings.error.portRange"), 0);
         if (!int.TryParse(_borderThickness.Text.Trim(), out var thickness) || thickness is < 1 or > 16)
-            return Fail("Толщина рамки должна быть числом 1–16.", 2);
+            return Fail(Loc.T("settings.error.borderRange"), 2);
         if (!int.TryParse(_frameAck.Text.Trim(), out var frameAck) || frameAck is < 0 or > 16)
-            return Fail("Frame ack должен быть числом 0–16.", 3);
+            return Fail(Loc.T("settings.error.frameAckRange"), 3);
         if (!int.TryParse(_maxFps.Text.Trim(), out var maxFps) || maxFps is < 10 or > 120)
-            return Fail("FPS должен быть числом 10–120.", 3);
+            return Fail(Loc.T("settings.error.fpsRange"), 3);
         if (_borderOverlay.IsChecked == true && !IsValidColor(_borderColor.Text))
-            return Fail("Цвет рамки не распознан: используйте формат #RRGGBB (например #FF3B30).", 2);
+            return Fail(Loc.T("settings.error.borderColor"), 2);
 
         var colorDepth = _depthPills[0].IsChecked == true ? 32 : 16;
         var gfxMode = GfxModeFromPill(SelectedPill(_gfxPills));
@@ -989,7 +1138,7 @@ internal sealed partial class SettingsWindow : Window
         if (!TargetStillExists())
         {
             MessageWindow.Info(this, "RabbitRDP",
-                "Эта машина уже удалена — изменения не сохранены.");
+                Loc.T("settings.error.machineDeleted"));
             Close();
             return;
         }
@@ -997,7 +1146,7 @@ internal sealed partial class SettingsWindow : Window
         if (cfg.SavePassword && cfg.PasswordDirty && !_controller.EnsureVaultUnlocked(this))
         {
             MessageWindow.Info(this, "RabbitRDP",
-                "Пароль не сохранён: не введён мастер-пароль.");
+                Loc.T("settings.error.passwordNotSaved"));
             return;
         }
 
@@ -1013,7 +1162,7 @@ internal sealed partial class SettingsWindow : Window
         if (!TargetStillExists())
         {
             MessageWindow.Info(this, "RabbitRDP",
-                "Эта машина уже удалена — изменения не сохранены.");
+                Loc.T("settings.error.machineDeleted"));
             Close();
             return;
         }
@@ -1021,7 +1170,7 @@ internal sealed partial class SettingsWindow : Window
         if (cfg.SavePassword && cfg.PasswordDirty && !_controller.EnsureVaultUnlocked(this))
         {
             MessageWindow.Info(this, "RabbitRDP",
-                "Пароль не сохранён: не введён мастер-пароль.");
+                Loc.T("settings.error.passwordNotSaved"));
             return;
         }
 

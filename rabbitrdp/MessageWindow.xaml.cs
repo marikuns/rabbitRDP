@@ -18,15 +18,16 @@ internal partial class MessageWindow : Window
     }
 
     /// <summary>Yes/No-style confirmation; true when confirmed.</summary>
-    public static bool Ask(Window? owner, string title, string message, string okText = "Удалить")
+    public static bool Ask(Window? owner, string title, string message, string? okText = null)
     {
-        var window = new MessageWindow(title, message, ask: true, okText) { Owner = owner };
+        var window = new MessageWindow(title, message, ask: true,
+            okText ?? Loc.T("common.delete")) { Owner = owner };
         return window.ShowDialog() == true;
     }
 
     public static void Info(Window? owner, string title, string message)
     {
-        var window = new MessageWindow(title, message, ask: false, "OK") { Owner = owner };
+        var window = new MessageWindow(title, message, ask: false, Loc.T("common.ok")) { Owner = owner };
         window.ShowDialog();
     }
 

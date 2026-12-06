@@ -13,42 +13,57 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <local:ChromeHeader Title="Глобальные настройки" />
+            <local:ChromeHeader Title="{local:Loc global.title}" />
 
             <StackPanel Grid.Row="1" Margin="22,4,22,10">
+                <Border Background="{StaticResource Surface}" CornerRadius="9"
+                        BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                        Padding="14,12">
+                    <StackPanel>
+                        <TextBlock Text="{local:Loc global.languageTitle}"
+                                   Foreground="{StaticResource Text}" FontSize="13"
+                                   FontWeight="SemiBold" />
+                        <ComboBox x:Name="LanguageCombo" Margin="0,6,0,0"
+                                  Style="{StaticResource DarkComboBox}" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
+                           Margin="0,0,0,14"
+                           Text="{local:Loc global.languageHint}" />
+
                 <Border Background="{StaticResource Surface}" CornerRadius="9"
                         BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
                         Padding="14,12" Margin="0,0,0,14">
                     <CheckBox x:Name="AutoConnectCheck"
                               Style="{StaticResource DarkCheckBox}"
-                              Content="Автоматически подключаться к последней машине при запуске" />
+                              Content="{local:Loc global.autoConnect}" />
                 </Border>
                 <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
                            Margin="0,0,0,14"
-                           Text="Выключено: приложение стартует с окна подключений, и вы выбираете машину вручную. Включено: сразу подключается к машине, помеченной как последняя использованная." />
+                           Text="{local:Loc global.autoConnectHint}" />
 
                 <Border Background="{StaticResource Surface}" CornerRadius="9"
                         BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
                         Padding="14,12" Margin="0,0,0,14">
                     <CheckBox x:Name="DebugPreviewCheck"
                               Style="{StaticResource DarkCheckBox}"
-                              Content="Показывать окно отладки (миниатюра всего кадра, Ctrl+F12)" />
+                              Content="{local:Loc global.debugPreview}" />
                 </Border>
                 <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
                            Margin="0,0,0,14"
-                           Text="Окно отладки показывает миниатюру всего удалённого кадра, раскладку мониторов и счётчики. Настройка общая для всех подключений и применяется без переподключения." />
+                           Text="{local:Loc global.debugPreviewHint}" />
 
                 <Border Background="{StaticResource Surface}" CornerRadius="9"
                         BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
                         Padding="14,12">
                     <StackPanel>
-                        <TextBlock Text="Кнопки панели управления"
+                        <TextBlock Text="{local:Loc global.buttonsTitle}"
                                    Foreground="{StaticResource Text}" FontSize="13"
                                    FontWeight="SemiBold" />
                         <TextBlock Margin="0,4,0,8"
                                    Foreground="{StaticResource Muted}" FontSize="11.5"
                                    TextWrapping="Wrap"
-                                   Text="Отметьте видимые кнопки и задайте порядок. «Свернуть» и «Закрыть» видны всегда — для них доступен только порядок." />
+                                   Text="{local:Loc global.buttonsHint}" />
                         <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
                             <StackPanel x:Name="ButtonsList" />
                         </ScrollViewer>
@@ -58,9 +73,9 @@
 
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"
                         Margin="22,0,22,18">
-                <Button Content="Отмена" Style="{StaticResource GhostButton}" Width="96"
+                <Button Content="{local:Loc common.cancel}" Style="{StaticResource GhostButton}" Width="96"
                         Margin="0,0,8,0" IsCancel="True" Click="Cancel_Click" />
-                <Button Content="Сохранить" Style="{StaticResource PrimaryButton}" Width="120"
+                <Button Content="{local:Loc common.save}" Style="{StaticResource PrimaryButton}" Width="120"
                         IsDefault="True" Click="Save_Click" />
             </StackPanel>
 

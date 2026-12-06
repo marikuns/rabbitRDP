@@ -22,8 +22,11 @@ public sealed class ControlBarButtonState
 /// <summary>Stable definition of a control-bar button.</summary>
 internal sealed record ControlBarButtonDefinition(
     string Id,
-    string Label,
-    bool AlwaysVisible = false);
+    string LabelKey,
+    bool AlwaysVisible = false)
+{
+    public string Label => Loc.T(LabelKey);
+}
 
 /// <summary>
 /// Catalog and normalization for the global control-bar button order/visibility.
@@ -43,15 +46,15 @@ internal static class ControlBarButtonCatalog
     /// <summary>Default order and labels; matches the panel layout before this setting.</summary>
     public static IReadOnlyList<ControlBarButtonDefinition> All { get; } =
     [
-        new(Connections, "Подключения"),
-        new(Settings, "Настройки машины"),
-        new(Fullscreen, "Развернуть/восстановить"),
-        new(Minimize, "Свернуть", AlwaysVisible: true),
-        new(AlwaysOnTop, "Поверх всех окон"),
-        new(Fit, "Вписывание"),
-        new(SizeToWindow, "Размер по окну"),
-        new(Reconnect, "Переподключиться"),
-        new(Disconnect, "Закрыть", AlwaysVisible: true),
+        new(Connections, "controlbar.button.connections"),
+        new(Settings, "controlbar.button.settings"),
+        new(Fullscreen, "controlbar.button.fullscreen"),
+        new(Minimize, "controlbar.button.minimize", AlwaysVisible: true),
+        new(AlwaysOnTop, "controlbar.button.alwaysOnTop"),
+        new(Fit, "controlbar.button.fit"),
+        new(SizeToWindow, "controlbar.button.sizeToWindow"),
+        new(Reconnect, "controlbar.button.reconnect"),
+        new(Disconnect, "controlbar.button.disconnect", AlwaysVisible: true),
     ];
 
     private static readonly Dictionary<string, ControlBarButtonDefinition> ById =

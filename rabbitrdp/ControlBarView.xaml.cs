@@ -113,6 +113,14 @@ internal sealed partial class ControlBarView : UserControl
         };
 
         Loaded += (_, _) => Initialize();
+        Loc.LanguageChanged += OnLanguageChanged;
+        Unloaded += (_, _) => Loc.LanguageChanged -= OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (_host is not null)
+            UpdatePinState();
     }
 
     /// <summary>True while the full panel is expanded (not just the tail).</summary>
@@ -577,8 +585,8 @@ internal sealed partial class ControlBarView : UserControl
         SizeToWindowButton.IsEnabled = _host is not null;
         AlwaysOnTopButton.Content = pinned ? "\uE840" : "\uE718";
         AlwaysOnTopButton.ToolTip = pinned
-            ? "Открепить (не поверх всех)"
-            : "Закрепить поверх всех окон";
+            ? Loc.T("controlbar.unpin")
+            : Loc.T("controlbar.pin");
         AlwaysOnTopButton.Foreground = (Brush)FindResource(pinned ? "Accent" : "Muted");
     }
 }

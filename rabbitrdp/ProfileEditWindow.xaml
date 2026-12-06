@@ -13,7 +13,7 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <local:ChromeHeader x:Name="Header" Title="Машина" />
+            <local:ChromeHeader x:Name="Header" Title="{local:Loc profile.header}" />
 
             <Grid Grid.Row="1" Margin="22,4,22,8">
                 <Grid.ColumnDefinitions>
@@ -30,35 +30,35 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <TextBlock Grid.Row="0" Text="Название:" Style="{StaticResource Label}" />
+                <TextBlock Grid.Row="0" Text="{local:Loc profile.name}" Style="{StaticResource Label}" />
                 <TextBox x:Name="NameBox" Grid.Row="0" Grid.Column="1" Margin="0,4,0,6" />
-                <TextBlock Grid.Row="1" Text="Сервер:" Style="{StaticResource Label}" />
+                <TextBlock Grid.Row="1" Text="{local:Loc profile.server}" Style="{StaticResource Label}" />
                 <TextBox x:Name="HostBox" Grid.Row="1" Grid.Column="1" Margin="0,4,0,6" />
-                <TextBlock Grid.Row="2" Text="Порт:" Style="{StaticResource Label}" />
+                <TextBlock Grid.Row="2" Text="{local:Loc profile.port}" Style="{StaticResource Label}" />
                 <TextBox x:Name="PortBox" Grid.Row="2" Grid.Column="1" Width="110"
                          HorizontalAlignment="Left" Margin="0,4,0,6" />
-                <TextBlock Grid.Row="3" Text="Домен:" Style="{StaticResource Label}" />
+                <TextBlock Grid.Row="3" Text="{local:Loc profile.domain}" Style="{StaticResource Label}" />
                 <TextBox x:Name="DomainBox" Grid.Row="3" Grid.Column="1" Margin="0,4,0,6" />
-                <TextBlock Grid.Row="4" Text="Пользователь:" Style="{StaticResource Label}" />
+                <TextBlock Grid.Row="4" Text="{local:Loc profile.user}" Style="{StaticResource Label}" />
                 <TextBox x:Name="UserBox" Grid.Row="4" Grid.Column="1" Margin="0,4,0,6" />
-                <TextBlock Grid.Row="5" Text="Пароль:" Style="{StaticResource Label}" />
+                <TextBlock Grid.Row="5" Text="{local:Loc profile.password}" Style="{StaticResource Label}" />
                 <PasswordBox x:Name="PasswordBox" Grid.Row="5" Grid.Column="1" Margin="0,4,0,6" />
 
                 <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,4,0,0">
                     <CheckBox x:Name="SavePasswordCheck"
-                              Content="Сохранять пароль (шифруется мастер-паролем)"
+                              Content="{local:Loc profile.savePassword}"
                               Style="{StaticResource DarkCheckBox}" />
                     <TextBlock Margin="0,4,0,0" TextWrapping="Wrap"
                                Foreground="{StaticResource Muted}" FontSize="11.5"
-                               Text="Пароль шифруется мастер-паролем (AES-256-GCM). Остальные настройки — в «Настройках машины»." />
+                               Text="{local:Loc profile.hint}" />
                 </StackPanel>
             </Grid>
 
             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"
                         Margin="22,6,22,18">
-                <Button Content="Отмена" Style="{StaticResource GhostButton}" Width="96"
+                <Button Content="{local:Loc common.cancel}" Style="{StaticResource GhostButton}" Width="96"
                         Margin="0,0,8,0" IsCancel="True" />
-                <Button x:Name="OkButton" Content="Сохранить" Style="{StaticResource PrimaryButton}"
+                <Button x:Name="OkButton" Content="{local:Loc common.save}" Style="{StaticResource PrimaryButton}"
                         Width="120" IsDefault="True" Click="Ok_Click" />
             </StackPanel>
         </Grid>

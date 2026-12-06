@@ -49,6 +49,7 @@ internal sealed partial class MonitorWindow : Window
     private Interop.RECT _savedRect;
     private long _lastFrameVersion = -1;
     private int _sessionState;
+    private string _lastDisconnectInfo = "";
     private bool _topEdgeHoverAnnounced;
 
     // remote cursor (shape received from the RDP server)
@@ -91,12 +92,12 @@ internal sealed partial class MonitorWindow : Window
         _panelOffset = ConfigLoader.NormalizePanelOffset(panelOffset);
         _chrome = WindowChrome.GetWindowChrome(this);
         ControlBar.Attach(this);
+        Loc.LanguageChanged += OnLanguageChanged;
 
         LocationChanged += (_, _) => LayoutChanged?.Invoke();
         SizeChanged += (_, _) => LayoutChanged?.Invoke();
 
-        Title = $"{profileName} — монитор {index + 1}";
-        TitleText.Text = $"{profileName}  ·  монитор {index + 1}  ({monitor.Width}×{monitor.Height})";
+        ApplyLocalizedTexts();
 
         MinimizeButton.Click += (_, _) =>
         {
@@ -135,6 +136,7 @@ internal sealed partial class MonitorWindow : Window
         {
             if (ReferenceEquals(_activeWindow, this))
                 _activeWindow = null;
+            Loc.LanguageChanged -= OnLanguageChanged;
             ReleaseAllKeys();
             _uiTimer.Stop();
             session.DesktopResized -= OnDesktopResized;
@@ -383,11 +385,7 @@ internal sealed partial class MonitorWindow : Window
                 // soft reconnect: keep the last frame, show progress if the overlay is open
                 OverlayReconnectButton.IsEnabled = false;
                 if (DisconnectedOverlay.Visibility == Visibility.Visible)
-                {
-                    DisconnectedTitle.Text = "Переподключение…";
-                    DisconnectedMessage.Text =
-                        "Восстанавливаем соединение с текущими настройками.";
-                }
+                    ShowReconnectingText();
             }
             else
             {
@@ -400,6 +398,33 @@ internal sealed partial class MonitorWindow : Window
         }));
     }
 
+    private void OnLanguageChanged()
+    {
+        if (Dispatcher.HasShutdownStarted)
+            return;
+        Dispatcher.BeginInvoke(new Action(ApplyLocalizedTexts));
+    }
+
+    private void ApplyLocalizedTexts()
+    {
+        Title = Loc.F("monitor.title", _profileName, _index + 1);
+        TitleText.Text = Loc.F("monitor.titleText", _profileName, _index + 1,
+            (int)_remote.Width, (int)_remote.Height);
+
+        if (DisconnectedOverlay.Visibility != Visibility.Visible)
+            return;
+        if (_sessionState == 1)
+            ShowReconnectingText();
+        else
+            ApplyDisconnectedText(_sessionState);
+    }
+
+    private void ShowReconnectingText()
+    {
+        DisconnectedTitle.Text = Loc.T("monitor.reconnectingTitle");
+        DisconnectedMessage.Text = Loc.T("monitor.reconnectingMessage");
+    }
+
     private void UpdateStateDot() => StateDot.Fill = _sessionState switch
     {
         2 => ConnectedBrush,   // connected
@@ -409,61 +434,69 @@ internal sealed partial class MonitorWindow : Window
 
     private void ShowDisconnected(int state, string info)
     {
-        var reason = info?.Trim() ?? "";
+        _lastDisconnectInfo = info?.Trim() ?? "";
+        ApplyDisconnectedText(state);
+        DisconnectedOverlay.Visibility = Visibility.Visible;
+        ControlBar.HideToTail();
+        Log.WriteRaw("INFO",
+            $"monitor {_index + 1}: disconnected overlay shown ({DisconnectedTitle.Text})" +
+            (string.IsNullOrWhiteSpace(_lastDisconnectInfo) ? "" : $" reason='{_lastDisconnectInfo}'"));
+    }
+
+    private void ApplyDisconnectedText(int state)
+    {
+        var reason = _lastDisconnectInfo;
         string title;
         string message;
 
         if (Contains(reason, "another user") || Contains(reason, "other connection") ||
             Contains(reason, "another connection") || Contains(reason, "другой пользователь"))
         {
-            title = "Подключился другой пользователь";
-            message = "Сеанс был перехвачен другим подключением. Можно переподключиться или закрыть окно.";
+            title = Loc.T("monitor.lost.anotherUserTitle");
+            message = Loc.T("monitor.lost.anotherUserMessage");
         }
         else if (Contains(reason, "idle timeout") || Contains(reason, "тайм-аут"))
         {
-            title = "Сессия завершена по тайм-ауту";
-            message = "Сервер завершил сеанс из-за неактивности. Можно переподключиться.";
+            title = Loc.T("monitor.lost.idleTitle");
+            message = Loc.T("monitor.lost.idleMessage");
         }
         else if (Contains(reason, "logoff") || Contains(reason, "log off") ||
                  Contains(reason, "заверш"))
         {
-            title = "Сеанс завершён";
-            message = "Пользователь или сервер завершил сеанс. Можно подключиться заново.";
+            title = Loc.T("monitor.lost.logoffTitle");
+            message = Loc.T("monitor.lost.logoffMessage");
         }
         else if (Contains(reason, "out of memory") || Contains(reason, "driver") ||
                  Contains(reason, "crash") || Contains(reason, "not ready"))
         {
-            title = "Ошибка на стороне сервера";
-            message = "Сервер не смог продолжить сеанс. Подробности в логе; можно попробовать переподключиться.";
+            title = Loc.T("monitor.lost.serverErrorTitle");
+            message = Loc.T("monitor.lost.serverErrorMessage");
         }
         else if (Contains(reason, "denied") || Contains(reason, "privileges") ||
                  Contains(reason, "not allowed"))
         {
-            title = "Доступ запрещён";
-            message = "Сервер отклонил подключение. Проверьте права учётной записи и политики RDP.";
+            title = Loc.T("monitor.lost.deniedTitle");
+            message = Loc.T("monitor.lost.deniedMessage");
         }
         else if (!_wasConnected)
         {
-            title = "Не удалось подключиться";
+            title = Loc.T("monitor.lost.connectFailedTitle");
             message = string.IsNullOrWhiteSpace(reason)
-                ? "Проверьте сеть, адрес и учётные данные."
+                ? Loc.T("monitor.lost.connectFailedMessage")
                 : reason;
         }
         else
         {
-            title = state == 3 ? "Соединение разорвано" : "Сессия завершена";
+            title = state == 3
+                ? Loc.T("monitor.lost.lostTitle")
+                : Loc.T("monitor.lost.endedTitle");
             message = string.IsNullOrWhiteSpace(reason)
-                ? "Соединение с удалённой машиной потеряно."
+                ? Loc.T("monitor.lost.lostMessage")
                 : reason;
         }
 
         DisconnectedTitle.Text = title;
         DisconnectedMessage.Text = message;
-        DisconnectedOverlay.Visibility = Visibility.Visible;
-        ControlBar.HideToTail();
-        Log.WriteRaw("INFO",
-            $"monitor {_index + 1}: disconnected overlay shown ({title})" +
-            (string.IsNullOrWhiteSpace(reason) ? "" : $" reason='{reason}'"));
     }
 
     private void HideDisconnected()

@@ -55,7 +55,7 @@ internal sealed class MonitorLayoutEditor : UserControl
     private readonly Canvas _canvas = new() { ClipToBounds = true };
     private readonly TextBlock _empty = new()
     {
-        Text = "Нет мониторов — добавьте хотя бы один",
+        Text = Loc.T("settings.monitors.empty"),
         Foreground = new SolidColorBrush(Color.FromRgb(0x6E, 0x6E, 0x7A)),
         FontSize = 12,
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -71,6 +71,7 @@ internal sealed class MonitorLayoutEditor : UserControl
     private double _scale = 1;
     private double _offsetX, _offsetY;
     private bool _frozen;
+    private bool _languageSubscribed;
 
     private MonitorRow? _dragRow;
     private bool _resizing;
@@ -99,6 +100,32 @@ internal sealed class MonitorLayoutEditor : UserControl
             if (ReferenceEquals(e.OriginalSource, _canvas))
                 Select(null);
         };
+
+        Loaded += (_, _) =>
+        {
+            if (_languageSubscribed)
+                return;
+            _languageSubscribed = true;
+            Loc.LanguageChanged += OnLanguageChanged;
+        };
+        Unloaded += (_, _) =>
+        {
+            if (!_languageSubscribed)
+                return;
+            _languageSubscribed = false;
+            Loc.LanguageChanged -= OnLanguageChanged;
+        };
+    }
+
+    private void OnLanguageChanged()
+    {
+        _empty.Text = Loc.T("settings.monitors.empty");
+        foreach (var visual in _visuals.Values)
+            _canvas.Children.Remove(visual);
+        _visuals.Clear();
+        _captions.Clear();
+        _primaryDots.Clear();
+        Refresh();
     }
 
     public MonitorRow? Selected { get; private set; }
@@ -276,7 +303,7 @@ internal sealed class MonitorLayoutEditor : UserControl
             Margin = new Thickness(0, 0, 4, 4),
             Cursor = Cursors.SizeNWSE,
             Child = gripText,
-            ToolTip = "Тяните, чтобы изменить размер",
+            ToolTip = Loc.T("settings.monitors.resizeTooltip"),
         };
         grip.MouseLeftButtonDown += (s, e) =>
         {
@@ -293,7 +320,7 @@ internal sealed class MonitorLayoutEditor : UserControl
             Cursor = Cursors.SizeAll,
             Tag = row,
             Child = new Grid { Children = { caption, dot, grip } },
-            ToolTip = "Тяните, чтобы переместить · двойной клик — основной монитор",
+            ToolTip = Loc.T("settings.monitors.moveTooltip"),
         };
 
         border.MouseLeftButtonDown += (s, e) =>

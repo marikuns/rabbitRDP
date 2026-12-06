@@ -63,6 +63,17 @@ Settings live in `config.json` next to the exe (created from `config.example.jso
 first run; an existing file is never overwritten on update). Profiles can be moved
 together with this folder.
 
+### Interface language
+
+The UI language is chosen automatically: Russian on systems with a Russian interface
+language, English everywhere else. It can be changed in "Global settings" and is saved
+as `language` in `config.json` (an empty value means "system"; the change applies
+immediately, without restarting). Language files are plain JSON in the `locales` folder
+next to the exe; a new language can be added by dropping another `<code>.json` there.
+If the folder is missing or contains no valid files, the app falls back to the built-in
+English dictionary. See [`rabbitrdp/locales/en.json`](rabbitrdp/locales/en.json) for the
+format.
+
 ## How it works
 
 - The native part (`native/`) is a thin C shim over the embedded RDP engine (software GDI).
@@ -130,8 +141,10 @@ automatically when auto-connect is enabled; otherwise the connection manager ope
 }
 ```
 
-`autoConnectLast`, `debugPreview` and `controlBarButtons` are application-wide settings,
-not profile fields; they are changed in "Global settings".
+`autoConnectLast`, `debugPreview`, `language` and `controlBarButtons` are application-wide
+settings, not profile fields; they are changed in "Global settings".
+`language` is the UI language code (`"en"`, `"ru"`); an empty value means automatic:
+Russian on Russian systems, English everywhere else.
 `controlBarButtons` is an ordered list of control bar buttons:
 
 ```json

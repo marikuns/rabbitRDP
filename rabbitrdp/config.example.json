@@ -1,6 +1,7 @@
 ﻿{
-  "lastConnection": "Мой сервер",
+  "lastConnection": "My server",
   "debugPreview": false,
+  "language": "",
   "controlBarButtons": [
     { "id": "connections", "visible": true },
     { "id": "settings", "visible": true },
@@ -14,7 +15,7 @@
   ],
   "connections": [
     {
-      "name": "Мой сервер",
+      "name": "My server",
       "host": "192.168.1.10",
       "port": 3389,
       "username": "user",
@@ -47,7 +48,7 @@
       "watermarkText": ""
     },
     {
-      "name": "Тестовая машина (с рамкой)",
+      "name": "Test machine (with border)",
       "host": "192.168.1.20",
       "port": 3389,
       "username": "admin",

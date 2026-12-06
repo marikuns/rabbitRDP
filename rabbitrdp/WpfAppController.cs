@@ -306,8 +306,8 @@ internal sealed class WpfAppController
             width > MaxMonitorSide || height > MaxMonitorSide)
         {
             MessageWindow.Info(window, "RabbitRDP",
-                $"Размер видимой области окна ({width}×{height}) вне поддерживаемых пределов " +
-                $"({MinMonitorSide}..{MaxMonitorSide}).");
+                Loc.F("controller.monitorSizeOutOfRange",
+                    width, height, MinMonitorSide, MaxMonitorSide));
             return;
         }
 
@@ -318,7 +318,7 @@ internal sealed class WpfAppController
         if (current.Width == width && current.Height == height)
         {
             MessageWindow.Info(window, "RabbitRDP",
-                $"Монитор {window.Index + 1} уже равен видимой области окна ({width}×{height}).");
+                Loc.F("controller.monitorAlreadySize", window.Index + 1, width, height));
             return;
         }
 
@@ -333,8 +333,8 @@ internal sealed class WpfAppController
         if (maxX > MaxVirtualDesktop || maxY > MaxVirtualDesktop)
         {
             MessageWindow.Info(window, "RabbitRDP",
-                $"Раскладка {maxX}×{maxY} превышает поддерживаемый максимум " +
-                $"({MaxVirtualDesktop}×{MaxVirtualDesktop}). Размер монитора не изменён.");
+                Loc.F("controller.layoutTooLarge",
+                    maxX, maxY, MaxVirtualDesktop, MaxVirtualDesktop));
             return;
         }
 
@@ -348,9 +348,8 @@ internal sealed class WpfAppController
         _pendingFullRestart = true;
 
         var reconnect = MessageWindow.Ask(window, "RabbitRDP",
-            $"Монитор {window.Index + 1} теперь {width}×{height} — по размеру видимой области окна.\n\n" +
-            "Для применения нужна новая сессия. Переподключиться сейчас?",
-            "Переподключиться");
+            Loc.F("controller.resizeReconnectMessage", window.Index + 1, width, height),
+            Loc.T("common.reconnect"));
         if (!reconnect)
         {
             Log.WriteRaw("INFO", "size sync saved; reconnect postponed");

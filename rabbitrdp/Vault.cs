@@ -160,7 +160,7 @@ internal static class VaultBootstrap
                 var key = VaultService.Unlock(root.Vault, password);
                 if (key is null)
                 {
-                    error = "Неверный мастер-пароль.";
+                    error = Loc.T("master.error.wrong");
                     continue;
                 }
 
