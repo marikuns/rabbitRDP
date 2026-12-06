@@ -96,7 +96,7 @@ public sealed partial class GlobalSettingsWindow : Window
             var check = new CheckBox
             {
                 Theme = GetTheme("DarkCheckBox"),
-                Content = definition.Label,
+                Content = ControlBarLabels.Label(definition.Id),
                 IsChecked = state.Visible || definition.AlwaysVisible,
                 IsEnabled = !definition.AlwaysVisible,
                 VerticalAlignment = VerticalAlignment.Center,

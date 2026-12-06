@@ -92,7 +92,7 @@ internal partial class GlobalSettingsWindow : Window
             var check = new CheckBox
             {
                 Style = (Style)FindResource("DarkCheckBox"),
-                Content = definition.Label,
+                Content = Loc.T(definition.LabelKey),
                 IsChecked = state.Visible || definition.AlwaysVisible,
                 IsEnabled = !definition.AlwaysVisible,
                 VerticalAlignment = VerticalAlignment.Center,

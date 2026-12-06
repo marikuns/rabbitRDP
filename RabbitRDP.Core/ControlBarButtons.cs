@@ -23,10 +23,7 @@ public sealed class ControlBarButtonState
 public sealed record ControlBarButtonDefinition(
     string Id,
     string LabelKey,
-    bool AlwaysVisible = false)
-{
-    public string Label => Loc.T(LabelKey);
-}
+    bool AlwaysVisible = false);
 
 /// <summary>
 /// Catalog and normalization for the global control-bar button order/visibility.

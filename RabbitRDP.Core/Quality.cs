@@ -92,13 +92,26 @@ public static class QualityPresets
 
     public static readonly string[] All = [Lan, Internet, Low, Custom];
 
-    public static string DisplayName(string? profile) => Loc.T(profile?.Trim().ToLowerInvariant() switch
+    /// <summary>Stable localization key for a preset; the UI layer translates it.</summary>
+    public static string Key(string? profile) => profile?.Trim().ToLowerInvariant() switch
     {
         Internet => "settings.quality.internet",
         Low => "settings.quality.low",
         Custom => "settings.quality.custom",
         _ => "settings.quality.lan",
-    });
+    };
+
+    /// <summary>
+    /// UI-neutral English name. Clients that localize the interface translate
+    /// <see cref="Key"/> instead of using this value.
+    /// </summary>
+    public static string DisplayName(string? profile) => profile?.Trim().ToLowerInvariant() switch
+    {
+        Internet => "Internet",
+        Low => "Low bandwidth",
+        Custom => "Custom",
+        _ => "LAN",
+    };
 
     public static void Apply(ConnectionProfile profile, string preset)
     {

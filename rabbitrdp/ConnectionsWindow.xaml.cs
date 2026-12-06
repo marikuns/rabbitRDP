@@ -199,7 +199,7 @@ internal sealed partial class ConnectionsWindow : Window
         var monitors = string.Equals(p.MonitorsMode, "custom", StringComparison.OrdinalIgnoreCase)
             ? Loc.F("connections.monitorsCustom", p.CustomMonitors?.Count ?? 0)
             : Loc.T("connections.monitorsAuto");
-        var quality = QualityPresets.DisplayName(p.QualityProfile);
+        var quality = Loc.T(QualityPresets.Key(p.QualityProfile));
         var user = string.IsNullOrWhiteSpace(p.Username)
             ? ""
             : string.IsNullOrWhiteSpace(p.Domain)

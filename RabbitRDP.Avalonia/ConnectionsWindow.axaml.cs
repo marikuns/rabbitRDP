@@ -167,7 +167,7 @@ public sealed partial class ConnectionsWindow : Window
         var monitors = string.Equals(profile.MonitorsMode, "custom", StringComparison.OrdinalIgnoreCase)
             ? $"своя раскладка ({profile.CustomMonitors?.Count ?? 0})"
             : "зеркало локальных";
-        var quality = QualityPresets.DisplayName(profile.QualityProfile);
+        var quality = QualityLabels.DisplayName(profile.QualityProfile);
         var user = string.IsNullOrWhiteSpace(profile.Username)
             ? ""
             : string.IsNullOrWhiteSpace(profile.Domain)
