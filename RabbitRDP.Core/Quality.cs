@@ -40,8 +40,10 @@ public sealed record QualitySettings
         FontSmoothing = p.FontSmoothing,
         DesktopComposition = p.DesktopComposition,
         ConnectionType = ConnectionTypeFor(p.QualityProfile),
-        NetworkAutoDetect = !string.Equals(p.QualityProfile, QualityPresets.Lan,
-                                           StringComparison.OrdinalIgnoreCase),
+        // FreeRDP fails the connection (STATE_RUN_FAILED) when a server sends a
+        // CONNECTTIME RTT request while autodetect is disabled, so keep it on
+        // for every preset. The channel overhead is negligible.
+        NetworkAutoDetect = true,
         MaxFps = Math.Clamp(p.MaxFps, 10, 120),
         ScalingQuality = NormalizeScaling(p.ScalingQuality),
     };
