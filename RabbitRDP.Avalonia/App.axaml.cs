@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using RabbitRDP.Avalonia.Platform;
 using RabbitRDP.Licensing;
 using Rdp.Shared;
 
@@ -26,6 +27,9 @@ public partial class App : Application
             // The tray owns the lifetime: closing the window hides it instead of
             // quitting. When the platform has no tray, closing still exits.
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            GlobalKeyboardHook.Install();
+            desktop.Exit += (_, _) => GlobalKeyboardHook.Uninstall();
 
             var controller = new AppController(ConfigPath());
             MonitorWindow.Controller = controller;

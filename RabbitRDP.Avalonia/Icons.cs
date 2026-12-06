@@ -48,6 +48,7 @@ public static class Icons
     public const Symbol Link = Symbol.Link;
 
     // dialogs / status
+    public const Symbol Keyboard = Symbol.Keyboard;
     public const Symbol Debug = Symbol.Bug;
     public const Symbol Info = Symbol.Info;
     public const Symbol Check = Symbol.Checkmark;

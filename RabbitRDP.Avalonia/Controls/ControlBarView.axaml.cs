@@ -87,6 +87,13 @@ public sealed partial class ControlBarView : UserControl
         };
         DisconnectButton.Click += (_, _) => _host?.Close();
 
+        var comboMenu = new MenuFlyout();
+        comboMenu.Items.Add(ComboItem("Win", RemoteCombo.Win));
+        comboMenu.Items.Add(ComboItem("Alt+Tab", RemoteCombo.AltTab));
+        comboMenu.Items.Add(ComboItem("Ctrl+Esc", RemoteCombo.CtrlEsc));
+        comboMenu.Items.Add(ComboItem("Ctrl+Alt+Del", RemoteCombo.CtrlAltDelete));
+        SendComboButton.Flyout = comboMenu;
+
         _autoHide = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(HideDelayMs) };
         _autoHide.Tick += (_, _) =>
         {
@@ -310,6 +317,14 @@ public sealed partial class ControlBarView : UserControl
             sequence.Add(button);
         }
 
+        // the "send combination" action is not configurable: it is the Wayland
+        // escape hatch for Win/Alt+Tab, so it always sits next to Disconnect
+        var disconnectIndex = sequence.IndexOf(DisconnectButton);
+        if (disconnectIndex >= 0)
+            sequence.Insert(disconnectIndex, SendComboButton);
+        else
+            sequence.Add(SendComboButton);
+
         PanelStack.Children.Clear();
         foreach (var control in sequence)
             PanelStack.Children.Add(control);
@@ -317,6 +332,17 @@ public sealed partial class ControlBarView : UserControl
         UpdatePanelSize();
         if (_initialized)
             Reposition();
+    }
+
+    private MenuItem ComboItem(string header, RemoteCombo combo)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) =>
+        {
+            Retract();
+            _host?.SendCombo(combo);
+        };
+        return item;
     }
 
     private static Border CreateSeparator()

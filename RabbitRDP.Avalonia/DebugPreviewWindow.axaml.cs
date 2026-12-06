@@ -43,6 +43,11 @@ public sealed partial class DebugPreviewWindow : Window
         _session = session;
         _monitors = monitors;
 
+        // a service window: no taskbar entry and no focus stealing when it appears
+        ShowInTaskbar = false;
+        ShowActivated = false;
+        Opened += (_, _) => Platform.WindowPlacementService.MakeToolWindow(this, noActivate: false);
+
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _timer.Tick += (_, _) => Tick();
         _timer.Start();

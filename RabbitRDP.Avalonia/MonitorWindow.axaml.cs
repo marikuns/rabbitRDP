@@ -51,6 +51,7 @@ public sealed partial class MonitorWindow : Window
     private int _maxFps = 60;
     private string _scalingQuality = "high";
     private WindowPixels _savedPixels;
+    private PixelRect? _pendingPixels;
     private long _lastFrameVersion = -1;
     private WriteableBitmap? _lastBitmap;
     private int _sourceWidth = -1, _sourceHeight = -1;
@@ -140,6 +141,13 @@ public sealed partial class MonitorWindow : Window
         Loaded += (_, _) =>
         {
             _windowShown = true;
+            // apply the saved geometry once more: on X11 the window manager may
+            // have reparented the window after the first request
+            if (_pendingPixels is { } pending)
+            {
+                _pendingPixels = null;
+                ApplyPixels(pending);
+            }
             UpdateImageLayout();
             _uiTimer.Start();
             Log.WriteRaw("INFO", $"monitor {_index + 1}: window shown, size {ClientSize.Width:F0}×{ClientSize.Height:F0}");
@@ -164,12 +172,19 @@ public sealed partial class MonitorWindow : Window
         session.StateChanged += OnSessionStateChanged;
         session.CursorChanged += OnCursorChanged;
 
-        Activated += (_, _) => _activeWindow = this;
+        Activated += (_, _) =>
+        {
+            _activeWindow = this;
+            Platform.GlobalKeyboardHook.SetActive(true);
+        };
         Deactivated += (_, _) =>
         {
             if (ReferenceEquals(_activeWindow, this))
                 _activeWindow = null;
             ReleaseAllKeys();
+            // another monitor may activate in the same focus transition
+            Dispatcher.UIThread.Post(() =>
+                Platform.GlobalKeyboardHook.SetActive(_activeWindow is not null));
         };
 
         AddHandler(PointerPressedEvent, OnChromePointerPressed, RoutingStrategies.Tunnel);
@@ -242,12 +257,24 @@ public sealed partial class MonitorWindow : Window
     /// <summary>Sets the window rectangle in physical pixels.</summary>
     public void SetWindowPixels(int x, int y, int width, int height)
     {
+        var pixels = new PixelRect(x, y, width, height);
+        if (!_windowShown)
+            _pendingPixels = pixels;
+        ApplyPixels(pixels);
+    }
+
+    private void ApplyPixels(PixelRect pixels)
+    {
+        if (Platform.WindowPlacementService.TryPlace(this, pixels))
+            return;
+
+        // Wayland and other backends have no absolute placement; do the best we can.
         var scaling = RenderScale;
         if (scaling <= 0)
             scaling = 1;
-        Position = new PixelPoint(x, y);
-        Width = Math.Max(1, width / scaling);
-        Height = Math.Max(1, height / scaling);
+        Position = new PixelPoint(pixels.X, pixels.Y);
+        Width = Math.Max(1, pixels.Width / scaling);
+        Height = Math.Max(1, pixels.Height / scaling);
     }
 
     /// <summary>Window rectangle in device pixels; in fullscreen returns the windowed one.</summary>
@@ -255,6 +282,9 @@ public sealed partial class MonitorWindow : Window
 
     private WindowPixels CurrentPixels()
     {
+        if (Platform.WindowPlacementService.TryGetBounds(this, out var native))
+            return new WindowPixels(native.X, native.Y, native.Width, native.Height);
+
         var scaling = RenderScale;
         if (scaling <= 0)
             scaling = 1;
@@ -999,6 +1029,7 @@ public sealed partial class MonitorWindow : Window
 
     private bool _localF10Down, _localF11Down, _localF12Down;
     private readonly HashSet<int> _pressedKeys = new();
+    private readonly object _keySync = new();
     private static readonly bool TraceKeys =
         Environment.GetEnvironmentVariable("RABBITRDP_TRACE_KEYS") == "1";
 
@@ -1010,6 +1041,10 @@ public sealed partial class MonitorWindow : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+
+        // the Windows hook already receives every key and forwards it
+        if (Platform.GlobalKeyboardHook.CapturesAllKeys)
+            return;
 
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
@@ -1064,6 +1099,9 @@ public sealed partial class MonitorWindow : Window
     {
         base.OnKeyUp(e);
 
+        if (Platform.GlobalKeyboardHook.CapturesAllKeys)
+            return;
+
         if (e.Key == Key.F11)
             _localF11Down = false;
         else if (e.Key == Key.F10)
@@ -1083,18 +1121,91 @@ public sealed partial class MonitorWindow : Window
             action();
         }, DispatcherPriority.Input);
 
+    /// <summary>
+    /// Handles one key from the platform hook. Returns true when the key was
+    /// consumed (forwarded or handled as a local shortcut).
+    /// </summary>
+    internal bool HandleKey(uint vk, ushort scan, bool extended, bool down, bool ctrl, bool alt)
+    {
+        // local shortcuts (Ctrl+F10 panel, Ctrl+F11 fullscreen, Ctrl+F12 debug)
+        if ((ctrl || _localF11Down) && vk == VkF11)
+        {
+            if (down && !_localF11Down)
+                RunLocal("Ctrl+F11 fullscreen", ToggleFullscreen);
+            _localF11Down = down;
+            return true;
+        }
+        if ((ctrl || _localF10Down) && vk == VkF10)
+        {
+            if (down && !_localF10Down)
+                RunLocal("Ctrl+F10 control bar", () => _toggleControlBar?.Invoke(this));
+            _localF10Down = down;
+            return true;
+        }
+        if ((ctrl || _localF12Down) && vk == VkF12)
+        {
+            if (down && !_localF12Down)
+                RunLocal("Ctrl+F12 debug preview", () => _toggleDebug?.Invoke());
+            _localF12Down = down;
+            return true;
+        }
+
+        // RDP's replacement for the local Secure Attention Sequence
+        if (ctrl && alt && vk == VkEnd)
+        {
+            if (down)
+                SendCtrlAltDelete();
+            return true;
+        }
+
+        // keep Alt+F4 local (standard way to close the client window)
+        if (alt && vk == VkF4)
+        {
+            if (down)
+                RunLocal("Alt+F4 close", Close);
+            return true;
+        }
+
+        if (scan == 0)
+            return false;
+
+        // Windows keys are always E0-prefixed; force the bit when the hook
+        // reports them without the extended flag.
+        if (vk is 0x5B or 0x5C or 0x5D or 0xA3 or 0xA5)
+            extended = true;
+
+        ForwardScan(scan, extended, down);
+        return true;
+    }
+
+    /// <summary>Forwards an already decoded scan code (used by X11 grabs).</summary>
+    internal void HandleScanKey(ushort scan, bool extended, bool down)
+    {
+        if (scan != 0)
+            ForwardScan(scan, extended, down);
+    }
+
     /// <summary>Forwards one hardware scan code to the remote session.</summary>
     internal bool ForwardKey(PhysicalKey physicalKey, bool down)
     {
         if (!KeyMap.TryMap(physicalKey, out var scan, out var extended) || scan == 0)
             return false;
 
+        ForwardScan(scan, extended, down);
+        return true;
+    }
+
+    private void ForwardScan(ushort scan, bool extended, bool down)
+    {
         var key = (int)(scan & 0xFF) | (extended ? 0x100 : 0);
         var repeat = false;
-        if (down)
-            repeat = !_pressedKeys.Add(key);
-        else
-            _pressedKeys.Remove(key);
+        lock (_keySync)
+        {
+            if (down)
+                repeat = !_pressedKeys.Add(key);
+            else
+                _pressedKeys.Remove(key);
+        }
 
         var flags = (ushort)((down ? KbdFlags.Down : KbdFlags.Release) |
                              (repeat ? KbdFlags.Repeat : 0) |
@@ -1108,21 +1219,65 @@ public sealed partial class MonitorWindow : Window
                     $"key scan=0x{scan:X2} ext={extended} down={down} flags=0x{flags:X4}"),
                 DispatcherPriority.Background);
         }
-
-        return true;
     }
 
     /// <summary>Sends releases for everything we forwarded (prevents stuck keys on focus loss).</summary>
     private void ReleaseAllKeys()
     {
-        foreach (var key in _pressedKeys)
+        lock (_keySync)
         {
-            var scan = (ushort)(key & 0xFF);
-            var extended = (key & 0x100) != 0;
-            _session.SendKeyboard((ushort)(KbdFlags.Release | (extended ? KbdFlags.Extended : 0)), scan);
+            foreach (var key in _pressedKeys)
+            {
+                var scan = (ushort)(key & 0xFF);
+                var extended = (key & 0x100) != 0;
+                _session.SendKeyboard((ushort)(KbdFlags.Release | (extended ? KbdFlags.Extended : 0)), scan);
+            }
+            _pressedKeys.Clear();
         }
-        _pressedKeys.Clear();
     }
+
+    /// <summary>
+    /// Injects a predefined combination into the session. Needed on Wayland,
+    /// where a global keyboard hook cannot capture Win/Alt+Tab.
+    /// </summary>
+    public void SendCombo(RemoteCombo combo)
+    {
+        switch (combo)
+        {
+            case RemoteCombo.Win:
+                SendScan(0x5B, extended: true, down: true);
+                SendScan(0x5B, extended: true, down: false);
+                break;
+
+            case RemoteCombo.AltTab:
+                SendScan(0x38, extended: false, down: true);  // Alt
+                SendScan(0x0F, extended: false, down: true);  // Tab
+                SendScan(0x0F, extended: false, down: false);
+                SendScan(0x38, extended: false, down: false);
+                break;
+
+            case RemoteCombo.CtrlEsc:
+                SendScan(0x1D, extended: false, down: true);  // Ctrl
+                SendScan(0x01, extended: false, down: true);  // Esc
+                SendScan(0x01, extended: false, down: false);
+                SendScan(0x1D, extended: false, down: false);
+                break;
+
+            case RemoteCombo.CtrlAltDelete:
+                SendScan(0x1D, extended: false, down: true);  // Ctrl
+                SendScan(0x38, extended: false, down: true);  // Alt
+                SendScan(0x53, extended: true, down: true);   // Delete
+                SendScan(0x53, extended: true, down: false);
+                SendScan(0x38, extended: false, down: false);
+                SendScan(0x1D, extended: false, down: false);
+                break;
+        }
+    }
+
+    private void SendScan(ushort scan, bool extended, bool down) =>
+        _session.SendKeyboard(
+            (ushort)((down ? KbdFlags.Down : KbdFlags.Release) |
+                     (extended ? KbdFlags.Extended : 0)), scan);
 
     private void SendCtrlAltDelete()
     {
