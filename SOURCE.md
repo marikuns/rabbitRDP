@@ -9,8 +9,9 @@ published release is available in the public repository:
 - Releases and tags: <https://github.com/marikuns/rabbitRDP/releases>
 
 Each release tag matches the version in `Directory.Build.props`. The source tree
-containing `rabbitrdp/`, `native/`, `Licensing/`, `server/`, `tests/` and `tools/`
-is the corresponding source for the RabbitRDP code in the binary release.
+containing `rabbitrdp/`, `RabbitRDP.Avalonia/`, `RabbitRDP.Core/`, `native/`,
+`Licensing/`, `server/`, `tests/` and `tools/` is the corresponding source for the
+RabbitRDP code in the binary release.
 
 ## Third-party sources
 
@@ -37,6 +38,16 @@ dotnet build RabbitRDP.sln -c Release
 
 # 3. release package
 powershell -File tools\build-release.ps1
+```
+
+On Linux the shim is built against the distribution's FreeRDP 3 packages:
+
+```bash
+bash native/build.sh
+dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
+    -c Release -r linux-x64 --self-contained true -o publish/linux
+tools/build-release-linux.sh          # tar.gz
+tools/build-release-linux.sh --appimage
 ```
 
 A source build does not need a private signing key, a license key or a

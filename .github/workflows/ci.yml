@@ -35,10 +35,11 @@ jobs:
           dotnet build Licensing/RabbitRDP.Licensing.Core/RabbitRDP.Licensing.Core.csproj -c Release
           dotnet build Licensing/RabbitRDP.Licensing/RabbitRDP.Licensing.csproj -c Release
           dotnet build server/RabbitRDP.LicenseServer/RabbitRDP.LicenseServer.csproj -c Release
-      - name: Test core and licensing
+      - name: Test managed projects
         run: |
           dotnet test tests/RabbitRDP.Core.Tests/RabbitRDP.Core.Tests.csproj -c Release
           dotnet test tests/RabbitRDP.Licensing.Tests/RabbitRDP.Licensing.Tests.csproj -c Release
+          dotnet test tests/RabbitRDP.Avalonia.Tests/RabbitRDP.Avalonia.Tests.csproj -c Release
 
   native-linux:
     name: Native shim (Linux)
@@ -63,6 +64,18 @@ jobs:
         with:
           name: libsuperrdp_shim-linux-x64
           path: native/out/shim/lib/libsuperrdp_shim.so
+          if-no-files-found: error
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build Linux tar.gz
+        run: |
+          chmod +x tools/build-release-linux.sh
+          tools/build-release-linux.sh --skip-native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RabbitRDP-linux-tar-gz
+          path: dist/*.tar.gz
           if-no-files-found: error
 
   native-windows:

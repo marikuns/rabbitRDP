@@ -6,12 +6,15 @@
 
 **Каждый удалённый монитор — в отдельном окне.**
 
-RDP-клиент для Windows: одна сессия, но не один «телевизор», а независимые окна
+RDP-клиент для Windows и Linux: одна сессия, но не один «телевизор», а независимые окна
 для каждого удалённого экрана. Таскайте их по любым мониторам, разворачивайте
 по одному на весь экран и работайте так, будто это локальные дисплеи.
 
+Два клиента над общим ядром и нативным движком: исходный WPF (`RabbitRDP.exe`) и
+кросс-платформенный Avalonia (`RabbitRDP.Avalonia`) для Windows, X11 и Wayland.
+
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-46E36B)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)](#быстрый-старт)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6)](#быстрый-старт)
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4)](#быстрый-старт)
 [![Release](https://img.shields.io/github/v/release/marikuns/rabbitRDP?color=46E36B&label=release)](https://github.com/marikuns/rabbitRDP/releases)
 
@@ -19,12 +22,12 @@ RDP-клиент для Windows: одна сессия, но не один «т�
 
 <img src="docs/screenshots/hero.png" alt="RabbitRDP: два удалённых монитора в двух независимых окнах">
 
-> **English TL;DR** — RabbitRDP is a Windows RDP client with an embedded RDP engine that shows
-> **each remote monitor in its own window**: one session, N windows, independent
+> **English TL;DR** — RabbitRDP is a Windows/Linux RDP client with an embedded RDP engine
+> that shows **each remote monitor in its own window**: one session, N windows, independent
 > fullscreen, drag between local displays and correct input remapping. Monitors are
 > declared by the client, so the server builds the virtual desktop layout you ask for.
 > Free without a license key, AGPLv3-or-later, Pro/VIP are optional cosmetic donations.
-> Built with .NET 8 (WPF) and a thin C native layer.
+> Built with .NET 8 (WPF + Avalonia) and a thin C native layer.
 
 ## Возможности
 
@@ -60,12 +63,33 @@ RDP-клиент для Windows: одна сессия, но не один «т�
 
 ## Быстрый старт
 
+**Windows**
+
 1. Скачайте последний архив `RabbitRDP-<version>-win-x64.zip` из
    [Releases](https://github.com/marikuns/rabbitRDP/releases) и распакуйте в любую папку.
-2. Запустите `RabbitRDP.exe` — откроется менеджер подключений. «Добавить машину…»,
-   адрес сервера и креды, «Подключиться».
+2. Запустите `RabbitRDP.exe` (WPF) или `RabbitRDP.Avalonia.exe` — откроется менеджер
+   подключений. «Добавить машину…», адрес сервера и креды, «Подключиться».
 
-Пакет self-contained: отдельно ставить .NET Runtime не нужно.
+**Linux**
+
+1. Скачайте `RabbitRDP-<version>-linux-x64.tar.gz` или
+   `RabbitRDP-<version>-x86_64.AppImage` из Releases.
+2. Для архива запустите `./rabbitrdp` (лаунчер выставляет `LD_LIBRARY_PATH` для шима и
+   его библиотек); AppImage достаточно сделать исполняемым и запустить.
+
+Оба пакета self-contained: отдельно ставить .NET Runtime не нужно.
+
+### Ограничения платформ
+
+- **Windows** — полный набор возможностей, включая глобальный хук Win/Alt+Tab.
+- **Linux/X11** — тот же набор; Win и Alt+Tab перехватываются только пока активно окно
+  монитора.
+- **Linux/Wayland** — базовый режим работает: сессия, рендер, ввод и окна мониторов.
+  Wayland-клиент не может позиционировать окна абсолютно и перехватывать глобальные
+  клавиши, поэтому позицию выбирает композитор, а Win/Alt+Tab остаются локальными.
+  Используйте кнопку с клавиатурой на панели управления окна, чтобы отправить в сессию
+  `Win`, `Alt+Tab`, `Ctrl+Esc` или `Ctrl+Alt+Del`. Звук идёт через PulseAudio, если он
+  доступен.
 
 Настройки лежат в `config.json` рядом с exe (при первом запуске создаётся из
 `config.example.json`; существующий файл при обновлении не перезаписывается).
@@ -73,22 +97,25 @@ RDP-клиент для Windows: одна сессия, но не один «т�
 
 ### Язык интерфейса
 
-Язык выбирается автоматически: русский для систем с русским языком интерфейса,
+WPF-клиент выбирает язык автоматически: русский для систем с русским языком интерфейса,
 английский для всех остальных. Переключить его можно в «Глобальных настройках»; выбор
 сохраняется в `config.json` в поле `language` (пустая строка — системный выбор, смена
 применяется сразу, без перезапуска). Файлы локализации лежат в каталоге `locales` рядом с
 exe в виде JSON; новый язык добавляется ещё одним файлом `<код>.json`. Если каталога
 нет или в нём нет валидных файлов, приложение использует встроенный английский словарь.
 Формат описан в [`rabbitrdp/locales/en.json`](rabbitrdp/locales/en.json).
+Avalonia-клиент пока поставляется с русским интерфейсом; локализация — после паритета
+функций.
 
 ## Как это работает
 
 - Нативная часть (`native/`) — тонкая C-прокладка над встроенным RDP-движком (software GDI).
   Движок даёт протокол, декодирование и композитинг всего виртуального рабочего стола
   (объединение мониторов) в общий BGRA-фреймбуфер.
-- Клиент `rabbitrdp/` (`RabbitRDP.exe`) создаёт по окну на удалённый монитор и рисует
-  в каждом только «свой» кусок фреймбуфера. Ввод (мышь/клавиатура) ремапится обратно
-  в общие координаты десктопа.
+- `RabbitRDP.Core` хранит конфигурацию, профили качества, хранилище паролей и общий
+  фреймбуфер. WPF-клиент (`rabbitrdp/`) и Avalonia-клиент (`RabbitRDP.Avalonia/`)
+  создают по окну на удалённый монитор и рисуют в каждом только «свой» кусок
+  фреймбуфера. Ввод (мышь/клавиатура) ремапится обратно в общие координаты десктопа.
 - Раскладку удалённых мониторов клиент объявляет сам (клиент → сервер). По умолчанию
   она зеркалит локальные мониторы, либо задаётся явно в `config.json`.
 - Кадр выводится через `WriteableBitmap`: масштабирование делает WPF/GPU, а не GDI+
@@ -104,7 +131,8 @@ exe в виде JSON; новый язык добавляется ещё одни
 | Окно отладки (превью кадра) | `Ctrl+F12` |
 | Снимок десктопа (в preview) | `F9` → `logs\frame-*.png` |
 | `Ctrl+Alt+Del` в сессию | `Ctrl+Alt+End` |
-| Win, Alt+Tab и системные сочетания | Уходят в сессию, пока активно окно монитора |
+| Win, Alt+Tab и системные сочетания | Уходят в сессию, пока активно окно монитора (Windows/X11) |
+| Win, Alt+Tab на Wayland | Панель → кнопка с клавиатурой → выбрать сочетание |
 | Закрыть локальное окно | `Alt+F4` или ✕ |
 | Переподключиться | Панель → ↻ (мягкий reconnect, раскладка сохраняется) |
 | «Поверх всех» | 📌 на панели, запоминается для каждого окна |
@@ -228,24 +256,47 @@ powershell -File native\freerdp2.ps1
 # 3. нативная прокладка       -> native\out\build\x64\Release\*.dll
 powershell -File native\build.ps1
 
-# 4. приложение
+# 4. приложения
 dotnet build rabbitrdp\RabbitRDP.csproj -c Release
-# результат: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe (+ *.dll рядом)
+dotnet build RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj -c Release
+# результаты: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe
+#             RabbitRDP.Avalonia\bin\Release\net8.0\RabbitRDP.Avalonia.exe
+```
+
+На Linux прокладка собирается CMake против системных пакетов FreeRDP 3:
+
+```bash
+sudo apt-get install -y cmake ninja-build pkg-config \
+    freerdp3-dev libwinpr3-dev \
+    libavcodec-dev libavutil-dev libswresample-dev libswscale-dev \
+    libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
+bash native/build.sh
+dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
+    -c Release -r linux-x64 --self-contained true -o publish/linux
 ```
 
 Сборка релиза:
 
 ```powershell
+# Windows: оба клиента в одном self-contained zip
 powershell -File tools\build-release.ps1
 # или с явной версией:
 powershell -File tools\build-release.ps1 -Version 0.2.0
 ```
 
-Скрипт собирает нативный shim и WPF-клиент, публикует self-contained `win-x64`-сборку
-в `dist\RabbitRDP-<version>\` и упаковывает файлы **в корень**
-`dist\RabbitRDP-<version>-win-x64.zip`.
-Версия по умолчанию берётся из `Directory.Build.props` (`<Version>`);
-`-SkipNative` использует уже собранный `native\out\build\x64\Release\superrdp_shim.dll`.
+```bash
+# Linux: tar.gz с шимом и его несистемными библиотеками
+tools/build-release-linux.sh
+# дополнительно AppImage (при необходимости скачает appimagetool)
+tools/build-release-linux.sh --appimage
+```
+
+Windows-скрипт собирает нативный shim и оба клиента, публикует self-contained
+`win-x64`-сборку в `dist\RabbitRDP-<version>\` и упаковывает файлы **в корень**
+`dist\RabbitRDP-<version>-win-x64.zip`. Linux-скрипт создаёт
+`dist\RabbitRDP-<version>-linux-x64.tar.gz` (и при желании `.AppImage`). Версия
+берётся из `Directory.Build.props` (`<Version>`); `-SkipNative` / `--skip-native`
+используют уже собранный шим.
 
 </details>
 

@@ -6,12 +6,16 @@
 
 **Every remote monitor — in its own window.**
 
-An RDP client for Windows: one session, but not a single "TV" — independent windows
-for each remote screen. Drag them across any monitors, go fullscreen one at a time,
-and work as if those monitors were local displays.
+An RDP client for Windows and Linux: one session, but not a single "TV" — independent
+windows for each remote screen. Drag them across any monitors, go fullscreen one at a
+time, and work as if those monitors were local displays.
+
+There are two clients over the same core and native engine: the original WPF client
+(`RabbitRDP.exe`) and the cross-platform Avalonia client
+(`RabbitRDP.Avalonia`), which runs on Windows, X11 and Wayland.
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-46E36B)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D6)](#quick-start)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6)](#quick-start)
 [![.NET](https://img.shields.io/badge/.NET-8.0-512BD4)](#quick-start)
 [![Release](https://img.shields.io/github/v/release/marikuns/rabbitRDP?color=46E36B&label=release)](https://github.com/marikuns/rabbitRDP/releases)
 
@@ -53,12 +57,33 @@ and work as if those monitors were local displays.
 
 ## Quick start
 
+**Windows**
+
 1. Download the latest `RabbitRDP-<version>-win-x64.zip` from
    [Releases](https://github.com/marikuns/rabbitRDP/releases) and unpack it into any folder.
-2. Run `RabbitRDP.exe` — the connection manager opens. Use "Add machine…", enter the
-   server address and credentials, then "Connect".
+2. Run `RabbitRDP.exe` (WPF) or `RabbitRDP.Avalonia.exe` — the connection manager opens.
+   Use "Add machine…", enter the server address and credentials, then "Connect".
 
-The package is self-contained: no separate .NET runtime installation is required.
+**Linux**
+
+1. Download `RabbitRDP-<version>-linux-x64.tar.gz` or
+   `RabbitRDP-<version>-x86_64.AppImage` from Releases.
+2. For the archive run `./rabbitrdp` (the launcher sets `LD_LIBRARY_PATH` for the bundled
+   shim and its libraries); for the AppImage make it executable and run it directly.
+
+Both packages are self-contained: no separate .NET runtime installation is required.
+
+### Platform notes
+
+- **Windows** — full feature set, including the global keyboard hook for Win/Alt+Tab.
+- **Linux/X11** — the same feature set; Win and Alt+Tab are grabbed only while a monitor
+  window is focused.
+- **Linux/Wayland** — the base session, rendering, input and monitor windows work. A
+  Wayland client cannot place windows at absolute coordinates or capture global keys, so
+  the compositor decides the window position and Win/Alt+Tab stay local. Use the keyboard
+  button on the in-window control bar to send `Win`, `Alt+Tab`, `Ctrl+Esc` or
+  `Ctrl+Alt+Del` to the remote session instead. Sound uses the PulseAudio backend when
+  available.
 
 Settings live in `config.json` next to the exe (created from `config.example.json` on
 first run; an existing file is never overwritten on update). Profiles can be moved
@@ -66,23 +91,26 @@ together with this folder.
 
 ### Interface language
 
-The UI language is chosen automatically: Russian on systems with a Russian interface
-language, English everywhere else. It can be changed in "Global settings" and is saved
-as `language` in `config.json` (an empty value means "system"; the change applies
+The WPF client chooses its UI language automatically: Russian on systems with a Russian
+interface language, English everywhere else. It can be changed in "Global settings" and
+is saved as `language` in `config.json` (an empty value means "system"; the change applies
 immediately, without restarting). Language files are plain JSON in the `locales` folder
 next to the exe; a new language can be added by dropping another `<code>.json` there.
 If the folder is missing or contains no valid files, the app falls back to the built-in
 English dictionary. See [`rabbitrdp/locales/en.json`](rabbitrdp/locales/en.json) for the
-format.
+format. The Avalonia client currently ships with the Russian interface; localization
+will follow after the feature-parity pass.
 
 ## How it works
 
 - The native part (`native/`) is a thin C shim over the embedded RDP engine (software GDI).
   The engine provides the protocol, decoding and compositing of the whole virtual desktop
   (combined monitors) into a single BGRA framebuffer.
-- The `rabbitrdp/` client (`RabbitRDP.exe`) creates one window per remote monitor and draws
-  only "its own" slice of the framebuffer in each. Input (mouse/keyboard) is remapped back
-  into shared desktop coordinates.
+- `RabbitRDP.Core` holds the configuration, quality profiles, vault and the shared
+  framebuffer. The WPF client (`rabbitrdp/`) and the Avalonia client
+  (`RabbitRDP.Avalonia/`) create one window per remote monitor and draw only "its own"
+  slice of the framebuffer in each. Input (mouse/keyboard) is remapped back into shared
+  desktop coordinates.
 - The client declares the remote monitor layout itself (client → server). By default it
   mirrors the local monitors, or is set explicitly in `config.json`.
 - Frames are rendered through `WriteableBitmap`: scaling is done by WPF/GPU, not by GDI+
@@ -98,7 +126,8 @@ format.
 | Debug window (frame preview) | `Ctrl+F12` |
 | Desktop snapshot (into the preview) | `F9` → `logs\frame-*.png` |
 | `Ctrl+Alt+Del` into the session | `Ctrl+Alt+End` |
-| Win, Alt+Tab and system shortcuts | Sent to the session while a monitor window is active |
+| Win, Alt+Tab and system shortcuts | Sent to the session while a monitor window is active (Windows/X11) |
+| Win, Alt+Tab on Wayland | Control bar → keyboard button → choose the combination |
 | Close the local window | `Alt+F4` or ✕ |
 | Reconnect | Control bar → ↻ (soft reconnect, the layout is preserved) |
 | Always on top | 📌 on the control bar, remembered per window |
@@ -222,24 +251,47 @@ powershell -File native\freerdp2.ps1
 # 3. native shim       -> native\out\build\x64\Release\*.dll
 powershell -File native\build.ps1
 
-# 4. application
+# 4. applications
 dotnet build rabbitrdp\RabbitRDP.csproj -c Release
-# output: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe (+ *.dll next to it)
+dotnet build RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj -c Release
+# outputs: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe
+#          RabbitRDP.Avalonia\bin\Release\net8.0\RabbitRDP.Avalonia.exe
 ```
 
-Release build:
+On Linux the shim is built by CMake against the distribution's FreeRDP 3 packages:
+
+```bash
+sudo apt-get install -y cmake ninja-build pkg-config \
+    freerdp3-dev libwinpr3-dev \
+    libavcodec-dev libavutil-dev libswresample-dev libswscale-dev \
+    libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
+bash native/build.sh
+dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
+    -c Release -r linux-x64 --self-contained true -o publish/linux
+```
+
+Release builds:
 
 ```powershell
+# Windows: both clients in one self-contained zip
 powershell -File tools\build-release.ps1
 # or with an explicit version:
 powershell -File tools\build-release.ps1 -Version 0.2.0
 ```
 
-The script builds the native shim and the WPF client, publishes a self-contained
+```bash
+# Linux: tar.gz with the shim and its non-system libraries
+tools/build-release-linux.sh
+# additionally build an AppImage (downloads appimagetool if needed)
+tools/build-release-linux.sh --appimage
+```
+
+The Windows script builds the native shim and both clients, publishes a self-contained
 `win-x64` build to `dist\RabbitRDP-<version>\` and packs the files **at the root** of
-`dist\RabbitRDP-<version>-win-x64.zip`.
-The default version comes from `Directory.Build.props` (`<Version>`);
-`-SkipNative` reuses the already built `native\out\build\x64\Release\superrdp_shim.dll`.
+`dist\RabbitRDP-<version>-win-x64.zip`. The Linux script produces
+`dist\RabbitRDP-<version>-linux-x64.tar.gz` (and optionally an `.AppImage`). Both take
+the version from `Directory.Build.props` (`<Version>`). `-SkipNative` /
+`--skip-native` reuse an already built shim.
 
 </details>
 

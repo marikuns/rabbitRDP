@@ -130,6 +130,20 @@ Run 'dotnet' @(
     '-o', $stage, "-p:Version=$Version", '-nologo'
 )
 
+Write-Host "Publishing RabbitRDP.Avalonia $Version..." -ForegroundColor Cyan
+Run 'dotnet' @(
+    'publish', (Join-Path $root 'RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj'),
+    '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
+    '-p:PublishSingleFile=false',
+    '-o', $stage, "-p:Version=$Version", '-nologo'
+)
+
+foreach ($exe in @('RabbitRDP.exe', 'RabbitRDP.Avalonia.exe')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $stage $exe))) {
+        Fail "expected client executable is missing from the package: $exe"
+    }
+}
+
 # Native runtime DLLs are copied by the project only when present; copy explicitly
 # so the package is complete even if publish did not pick up the None items.
 Copy-Item -Path (Join-Path $nativeDir '*.dll') -Destination $stage -Force
@@ -312,6 +326,18 @@ if (Test-Path -LiteralPath $config) {
 
 # PDBs are build-only and are not part of the release package.
 Remove-Item -Path (Join-Path $stage '*.pdb') -Force -ErrorAction SilentlyContinue
+
+# Never ship credentials, agent instructions, logs or private keys.
+Write-Host 'Checking the package for secrets...' -ForegroundColor Cyan
+$forbidden = @('config.json', '*.log', '.env', 'AGENTS*.md', '*.pem', '*.pfx', '*.snk')
+$leaks = Get-ChildItem -LiteralPath $stage -Recurse -File |
+    Where-Object {
+        $name = $_.Name
+        $forbidden | Where-Object { $name -like $_ } | Select-Object -First 1
+    }
+if ($leaks) {
+    Fail "forbidden files in the package: $($leaks.Name -join ', ')"
+}
 
 # Informational download checksum. The app does not verify it at startup.
 Write-Host 'Writing SHA256SUMS...' -ForegroundColor Cyan
