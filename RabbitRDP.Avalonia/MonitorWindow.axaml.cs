@@ -54,6 +54,7 @@ public sealed partial class MonitorWindow : Window
     private BitmapInterpolationMode _lastInterpolation = BitmapInterpolationMode.Unspecified;
     private WindowPixels _savedPixels;
     private PixelRect? _pendingPixels;
+    private bool _pendingFullscreen;
     private long _lastFrameVersion = -1;
     private WriteableBitmap? _lastBitmap;
     private int _sourceWidth = -1, _sourceHeight = -1;
@@ -152,6 +153,8 @@ public sealed partial class MonitorWindow : Window
             }
             UpdateImageLayout();
             _uiTimer.Start();
+            // let the window finish its first layout pass before switching states
+            Dispatcher.UIThread.Post(ApplyPendingFullscreen, DispatcherPriority.Background);
             Log.WriteRaw("INFO", $"monitor {_index + 1}: window shown, size {ClientSize.Width:F0}×{ClientSize.Height:F0}");
         };
         Closed += (_, _) =>
@@ -659,12 +662,52 @@ public sealed partial class MonitorWindow : Window
     // ------------------------------------------------------------------
     // fullscreen
 
+    /// <summary>Restores a saved layout and fullscreen flag without recapturing geometry.</summary>
+    public void RestoreLayout(int x, int y, int width, int height, bool fullscreen)
+    {
+        _savedPixels = new WindowPixels(x, y, width, height);
+        var windowed = new PixelRect(x, y, width, height);
+        _pendingPixels = windowed;
+        ApplyPixels(windowed);
+
+        _pendingFullscreen = fullscreen;
+        if (_windowShown)
+            Dispatcher.UIThread.Post(ApplyPendingFullscreen, DispatcherPriority.Background);
+
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: restore layout {x},{y} {width}×{height} " +
+            $"fullscreen={fullscreen} shown={_windowShown} state={WindowState}");
+    }
+
     public void ToggleFullscreen()
     {
         if (!_fullscreen)
         {
             _savedPixels = CurrentPixels();
-            _fullscreen = true;
+            SetFullscreenState(true);
+        }
+        else
+        {
+            SetFullscreenState(false);
+        }
+    }
+
+    private void ApplyPendingFullscreen()
+    {
+        if (!_pendingFullscreen)
+            return;
+        _pendingFullscreen = false;
+        if (!_fullscreen)
+            SetFullscreenState(true);
+    }
+
+    private void SetFullscreenState(bool fullscreen)
+    {
+        _fullscreen = fullscreen;
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: set fullscreen={fullscreen}, before state={WindowState}");
+        if (fullscreen)
+        {
             WindowState = WindowState.FullScreen;
             Header.IsVisible = false;
             RootGrid.RowDefinitions[0].Height = new GridLength(0);
@@ -672,15 +715,26 @@ public sealed partial class MonitorWindow : Window
         else
         {
             WindowState = WindowState.Normal;
-            _fullscreen = false;
             Header.IsVisible = true;
             RootGrid.RowDefinitions[0].Height = new GridLength(HeaderPixels);
             if (_savedPixels.Width > 0 && _savedPixels.Height > 0)
+            {
                 SetWindowPixels(_savedPixels.X, _savedPixels.Y, _savedPixels.Width, _savedPixels.Height);
+                // the compositor may still apply the fullscreen->normal transition
+                // after this call; reapply once the state change has settled
+                var saved = _savedPixels;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!_fullscreen)
+                        SetWindowPixels(saved.X, saved.Y, saved.Width, saved.Height);
+                }, DispatcherPriority.Background);
+            }
         }
 
         UpdateImageLayout();
-        Log.WriteRaw("DEBUG", $"monitor {_index + 1}: fullscreen={_fullscreen}");
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: fullscreen={_fullscreen}, state={WindowState}, " +
+            $"client={ClientSize.Width:F0}×{ClientSize.Height:F0}");
         LayoutChanged?.Invoke();
     }
 

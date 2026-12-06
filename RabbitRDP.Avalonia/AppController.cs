@@ -440,14 +440,9 @@ public sealed class AppController
             w.Show();
 
             var state = saved is not null && i < saved.Count ? saved[i] : null;
-            if (state is not null && IsUsableState(state))
+            if (state is not null && IsUsableState(state, w))
             {
-                w.SetWindowPixels(state.X, state.Y, state.Width, state.Height);
-                if (state.Fullscreen)
-                    w.ToggleFullscreen();
-                Log.WriteRaw("DEBUG",
-                    $"monitor {i + 1}: restored window {state.X},{state.Y} {state.Width}×{state.Height}"
-                    + (state.Fullscreen ? " (fullscreen)" : ""));
+                w.RestoreLayout(state.X, state.Y, state.Width, state.Height, state.Fullscreen);
             }
             else
             {
@@ -458,13 +453,19 @@ public sealed class AppController
         }
     }
 
-    private static bool IsUsableState(WindowLayoutState state)
+    private static bool IsUsableState(WindowLayoutState state, Window window)
     {
         if (state.Width < 200 || state.Height < 150)
             return false;
 
+        // use the window's own screen list: at startup the manager may be hidden
+        // and desktop.Windows is not a reliable source yet
+        var screens = window.Screens.All;
+        if (screens.Count == 0)
+            return true;
+
         var rect = new PixelRect(state.X, state.Y, state.Width, state.Height);
-        foreach (var screen in AllScreens())
+        foreach (var screen in screens)
         {
             var intersection = rect.Intersect(screen.Bounds);
             if (intersection.Width >= 120 && intersection.Height >= 80)
@@ -618,6 +619,10 @@ public sealed class AppController
     {
         if (_windows.Any(w => w.IsVisible))
             return;
+
+        CaptureWindowLayouts();
+        SaveRoot();
+
         try
         {
             Session.Stop();

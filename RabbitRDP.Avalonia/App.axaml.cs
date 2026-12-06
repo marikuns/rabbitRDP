@@ -34,6 +34,14 @@ public partial class App : Application
             var controller = new AppController(ConfigPath());
             MonitorWindow.Controller = controller;
 
+            // persist the last geometry/fullscreen state even if the debounce timer
+            // has not fired before the user quits
+            desktop.ShutdownRequested += (_, _) =>
+            {
+                controller.CaptureWindowLayouts();
+                controller.SaveRoot();
+            };
+
             var manager = new ConnectionsWindow(controller);
             desktop.MainWindow = manager;
 
