@@ -94,6 +94,8 @@ public sealed partial class DebugPreviewWindow : Window
             var bitmap = _session.UpdatePreviewBitmap();
             if (bitmap is not null && !ReferenceEquals(Frame.Source, bitmap))
                 Frame.Source = bitmap;
+            // the WriteableBitmap instance is stable, so its pixels need an explicit repaint
+            Frame.InvalidateVisual();
         }
 
         var age = DateTime.UtcNow - _session.LastFrameUtc;

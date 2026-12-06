@@ -457,6 +457,10 @@ public sealed partial class MonitorWindow : Window
             _sourceHeight = bitmap.PixelSize.Height;
             UpdateFrameSource();
         }
+
+        // Avalonia does not invalidate an Image when the pixels behind the same
+        // WriteableBitmap change; without this the window only updates on resize.
+        Frame.InvalidateVisual();
     }
 
     private void UpdateFrameSource()
