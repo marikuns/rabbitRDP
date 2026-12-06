@@ -10,6 +10,7 @@ if(WIN32)
     find_package(freerdp-client CONFIG REQUIRED)
     find_package(FreeRDP CONFIG REQUIRED)
     find_package(WinPR CONFIG REQUIRED)
+    target_compile_definitions(superrdp_shim PRIVATE SRDP_HAS_MULTITRANSPORT_UDP)
     target_link_libraries(superrdp_shim PRIVATE
         freerdp-client
         freerdp
@@ -24,6 +25,23 @@ else()
     pkg_check_modules(SRDP_FREERDP REQUIRED IMPORTED_TARGET freerdp3)
     pkg_check_modules(SRDP_WINPR REQUIRED IMPORTED_TARGET winpr3)
     find_package(Threads REQUIRED)
+
+    # FreeRDP_SupportMultitransportUdp appeared in newer 3.x releases; older
+    # distributions only have SupportMultitransport. Detect it instead of
+    # relying on a version number.
+    include(CheckCSourceCompiles)
+    set(CMAKE_REQUIRED_INCLUDES
+        ${SRDP_FREERDP_CLIENT_INCLUDE_DIRS}
+        ${SRDP_FREERDP_INCLUDE_DIRS}
+        ${SRDP_WINPR_INCLUDE_DIRS})
+    check_c_source_compiles("
+        #include <freerdp/settings.h>
+        int main(void) { return (int)FreeRDP_SupportMultitransportUdp; }
+    " SRDP_HAS_MULTITRANSPORT_UDP)
+    unset(CMAKE_REQUIRED_INCLUDES)
+    if(SRDP_HAS_MULTITRANSPORT_UDP)
+        target_compile_definitions(superrdp_shim PRIVATE SRDP_HAS_MULTITRANSPORT_UDP)
+    endif()
     target_link_libraries(superrdp_shim PRIVATE
         PkgConfig::SRDP_FREERDP_CLIENT
         PkgConfig::SRDP_FREERDP

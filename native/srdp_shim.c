@@ -59,6 +59,32 @@ static CRITICAL_SECTION g_lock;
 static volatile LONG g_initialized = 0;
 static volatile LONG g_connected = 0; /* 1 only while a session is usable */
 
+#ifndef _WIN32
+/* Some WinPR builds expose only a subset of the Windows interlocked
+ * intrinsics. GCC/Clang atomics provide the same semantics on POSIX. */
+#ifdef InterlockedExchange
+#undef InterlockedExchange
+#endif
+#ifdef InterlockedIncrement
+#undef InterlockedIncrement
+#endif
+#ifdef InterlockedCompareExchange
+#undef InterlockedCompareExchange
+#endif
+#define InterlockedExchange(ptr, value) \
+	__atomic_exchange_n((LONG*)(ptr), (value), __ATOMIC_SEQ_CST)
+#define InterlockedIncrement(ptr) \
+	__atomic_add_fetch((LONG*)(ptr), 1, __ATOMIC_SEQ_CST)
+#define InterlockedCompareExchange(ptr, exchange, comparand)                  \
+	({                                                                     \
+		LONG _srdp_expected = (comparand);                              \
+		__atomic_compare_exchange_n((LONG*)(ptr), &_srdp_expected,     \
+		                            (exchange), 0, __ATOMIC_SEQ_CST,   \
+		                            __ATOMIC_SEQ_CST);                   \
+		_srdp_expected;                                                  \
+	})
+#endif
+
 /* InterlockedOr is a Windows intrinsic and is not provided by WinPR on POSIX. */
 static LONG srdp_atomic_load(volatile LONG* value)
 {
@@ -863,8 +889,10 @@ static BOOL srdp_pre_connect(freerdp* instance)
 
 	if (!freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransport, g_enable_udp != 0))
 		return FALSE;
+#ifdef SRDP_HAS_MULTITRANSPORT_UDP
 	if (!freerdp_settings_set_bool(settings, FreeRDP_SupportMultitransportUdp, g_enable_udp != 0))
 		return FALSE;
+#endif
 	srdp_log(2, "multitransport udp: %s", g_enable_udp ? "enabled" : "disabled");
 
 	if (!g_enable_clipboard)
