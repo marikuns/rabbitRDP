@@ -131,7 +131,9 @@ if [[ $make_appimage -eq 1 ]]; then
     appdir="$dist/RabbitRDP-$version.AppDir"
     appimage="$dist/RabbitRDP-$version-x86_64.AppImage"
     rm -rf "$appdir" "$appimage"
-    mkdir -p "$appdir/usr/lib/rabbitrdp" "$appdir/usr/share/icons/hicolor/256x256/apps"
+    mkdir -p "$appdir/usr/lib/rabbitrdp" \
+             "$appdir/usr/share/icons/hicolor/256x256/apps" \
+             "$appdir/usr/share/applications"
 
     cp -a "$stage/." "$appdir/usr/lib/rabbitrdp/"
     cp -f "$stage/rabbitrdp.png" "$appdir/rabbitrdp.png"
