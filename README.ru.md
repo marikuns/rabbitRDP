@@ -272,12 +272,19 @@ powershell -File native\freerdp2.ps1
 # 3. нативная прокладка       -> native\out\build\x64\Release\*.dll
 powershell -File native\build.ps1
 
-# 4. приложения
+# 4. нативный runtime-пакет (локальный NuGet feed: artifacts/packages)
+powershell -File tools\pack-native.ps1 -SkipNative
+
+# 5. приложения
 dotnet build rabbitrdp\RabbitRDP.csproj -c Release
 dotnet build RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj -c Release
 # результаты: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe
 #             RabbitRDP.Avalonia\bin\Release\net8.0\RabbitRDP.Avalonia.exe
 ```
+
+Нативные библиотеки поставляются пакетом `RabbitRDP.Native` и копируются в
+`runtimes\<rid>\native` в output, поэтому после `dotnet build` приложения
+запускаются без ручного копирования DLL.
 
 На Linux прокладка собирается CMake против системных пакетов FreeRDP 3:
 
@@ -287,6 +294,7 @@ sudo apt-get install -y cmake ninja-build pkg-config \
     libavcodec-dev libavutil-dev libswresample-dev libswscale-dev \
     libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
 bash native/build.sh
+tools/pack-native.sh --skip-native --version "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)"
 dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
     -c Release -r linux-x64 --self-contained true -o publish/linux
 ```

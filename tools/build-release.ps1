@@ -110,6 +110,13 @@ if (-not (Test-Path -LiteralPath $shimPath)) {
     Fail "superrdp_shim.dll was not found at $nativeDir. Run: powershell -File native\build.ps1"
 }
 
+Write-Host "Packing RabbitRDP.Native $Version..." -ForegroundColor Cyan
+Run 'powershell' @(
+    '-NoProfile', '-ExecutionPolicy', 'Bypass',
+    '-File', (Join-Path $root 'tools\pack-native.ps1'),
+    '-SkipNative', '-Version', $Version
+)
+
 $packageName = "RabbitRDP-$Version"
 $stage = Join-Path $dist $packageName
 $zipPath = Join-Path $dist "$packageName-win-x64.zip"
@@ -144,9 +151,16 @@ foreach ($exe in @('RabbitRDP.exe', 'RabbitRDP.Avalonia.exe')) {
     }
 }
 
-# Native runtime DLLs are copied by the project only when present; copy explicitly
-# so the package is complete even if publish did not pick up the None items.
-Copy-Item -Path (Join-Path $nativeDir '*.dll') -Destination $stage -Force
+# Native runtime DLLs arrive through the RabbitRDP.Native NuGet package.
+# Self-contained publish flattens native assets to the publish root; a
+# framework-dependent build keeps them under runtimes\win-x64\native.
+$runtimeStage = $stage
+if (-not (Test-Path -LiteralPath (Join-Path $runtimeStage 'superrdp_shim.dll'))) {
+    $runtimeStage = Join-Path $stage 'runtimes\win-x64\native'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $runtimeStage 'superrdp_shim.dll'))) {
+    Fail "superrdp_shim.dll is missing from the publish output: $stage"
+}
 
 # --- Third-party licensing and FFmpeg LGPL compliance -----------------------
 Write-Host 'Checking FFmpeg license compliance...' -ForegroundColor Cyan
@@ -155,7 +169,7 @@ Assert-FFmpegIsLgplClean
 $requiredFfmpeg = @('avcodec-*.dll', 'avutil-*.dll', 'swresample-*.dll')
 $ffmpegBin = Join-Path $root 'native\third_party\ffmpeg\bin'
 foreach ($pattern in $requiredFfmpeg) {
-    $staged = Get-ChildItem -LiteralPath $stage -Filter $pattern -File -ErrorAction SilentlyContinue |
+    $staged = Get-ChildItem -LiteralPath $runtimeStage -Filter $pattern -File -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if (-not $staged) {
         Fail "required FFmpeg DLL is missing from the package: $pattern"
@@ -172,14 +186,14 @@ foreach ($pattern in $requiredFfmpeg) {
     }
 }
 
-$ffmpegLike = Get-ChildItem -LiteralPath $stage -File |
+$ffmpegLike = Get-ChildItem -LiteralPath $runtimeStage -File |
     Where-Object { $_.Name -match '^(avcodec|avutil|swresample|avdevice|avfilter|avformat|swscale)-.*\.dll$' }
 $unexpected = $ffmpegLike |
     Where-Object { $_.Name -notmatch '^(avcodec|avutil|swresample)-\d+\.dll$' }
 if ($unexpected) {
     Fail "unexpected FFmpeg DLLs in the package: $($unexpected.Name -join ', '). Only avcodec, avutil and swresample may ship."
 }
-$ffmpegTools = Get-ChildItem -LiteralPath $stage -File |
+$ffmpegTools = Get-ChildItem -LiteralPath $runtimeStage -File |
     Where-Object { $_.Name -in @('ffmpeg.exe', 'ffplay.exe', 'ffprobe.exe') }
 if ($ffmpegTools) {
     Fail "FFmpeg command-line tools must not be shipped: $($ffmpegTools.Name -join ', ')"

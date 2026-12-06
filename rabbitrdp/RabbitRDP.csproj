@@ -25,11 +25,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- native shim + RDP engine/openssl/zlib/ffmpeg dlls (built by native\*.ps1 into native\out) -->
-    <None Include="..\native\out\build\x64\Release\*.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\native\out\build\x64\Release\superrdp_shim.dll')" />
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- never overwrite the user's config.json: ship a clean example -->
     <None Include="config.example.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

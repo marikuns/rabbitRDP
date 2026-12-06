@@ -1,4 +1,4 @@
-# build outputs
+﻿# build outputs
 **/bin/
 **/obj/
 **/node_modules/
@@ -48,3 +48,7 @@ logos/
 
 # local OpenSpec workspace (not published)
 /openspec/
+
+# local NuGet feed for native runtime packages
+artifacts/packages/*
+!artifacts/packages/.gitkeep

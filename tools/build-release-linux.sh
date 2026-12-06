@@ -43,12 +43,15 @@ fi
 shim="$root/native/out/shim/lib/libsuperrdp_shim.so"
 [[ -f "$shim" ]] || fail "libsuperrdp_shim.so was not found at $shim"
 
+echo "Packing RabbitRDP.Native $version..."
+"$root/tools/pack-native.sh" --skip-native --version "$version"
+
 package="RabbitRDP-$version-linux-x64"
 stage="$dist/$package"
 archive="$dist/$package.tar.gz"
 
 rm -rf "$stage" "$archive"
-mkdir -p "$stage/libs" "$stage/LICENSES"
+mkdir -p "$stage/LICENSES"
 
 echo "Publishing RabbitRDP.Avalonia $version..."
 dotnet publish "$root/RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj" \
@@ -56,28 +59,19 @@ dotnet publish "$root/RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj" \
     -p:PublishSingleFile=false \
     -p:Version="$version" -o "$stage" -nologo
 
-cp -f "$shim" "$stage/libs/"
-
-# Bundle the shim's non-system dependencies. The dynamic loader and glibc are
-# intentionally left to the target distribution.
-excluded='^(linux-vdso|ld-linux|/lib.*/libc\.so|/lib.*/libm\.so|/lib.*/libpthread\.so|/lib.*/libdl\.so|/lib.*/librt\.so|/lib.*/libresolv\.so|/lib.*/libnsl\.so|/lib.*/libutil\.so|/lib.*/libcrypt\.so)'
-while IFS= read -r line; do
-    lib="$(awk '{for (i = 1; i <= NF; i++) if ($i == "=>") { print $(i + 1); exit }}' <<<"$line")"
-    [[ -n "$lib" && "$lib" == /* && -f "$lib" ]] || continue
-    if [[ ! "$lib" =~ $excluded ]]; then
-        cp -f "$lib" "$stage/libs/"
-    fi
-done < <(ldd "$shim" 2>/dev/null || true)
-
-# The Avalonia app also links SkiaSharp/HarfBuzz from the publish output.
-for lib in "$root"/native/out/shim/lib/*.so*; do
-    [[ -f "$lib" ]] && cp -f "$lib" "$stage/libs/" || true
-done
+runtime_stage="$stage/runtimes/linux-x64/native"
+if [[ ! -f "$runtime_stage/libsuperrdp_shim.so" ]]; then
+    # self-contained publish flattens native assets to the publish root
+    runtime_stage="$stage"
+fi
+[[ -f "$runtime_stage/libsuperrdp_shim.so" ]] || fail \
+    "libsuperrdp_shim.so is missing from the publish output: $stage"
 
 cat > "$stage/rabbitrdp" <<'LAUNCHER'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
-export LD_LIBRARY_PATH="$HERE/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# fallback for shims built before the rpath change; normally RUNPATH=$ORIGIN
+export LD_LIBRARY_PATH="$HERE:$HERE/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$HERE/RabbitRDP.Avalonia" "$@"
 LAUNCHER
 chmod +x "$stage/rabbitrdp" "$stage/RabbitRDP.Avalonia"
@@ -144,7 +138,7 @@ if [[ $make_appimage -eq 1 ]]; then
     cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
-export LD_LIBRARY_PATH="$HERE/usr/lib/rabbitrdp/libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$HERE/usr/lib/rabbitrdp:$HERE/usr/lib/rabbitrdp/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$HERE/usr/lib/rabbitrdp/RabbitRDP.Avalonia" "$@"
 APPRUN
     chmod +x "$appdir/AppRun"

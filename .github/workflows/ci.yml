@@ -9,12 +9,17 @@ on:
 jobs:
   managed-windows:
     name: Managed (Windows)
+    needs: native-windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: rabbitrdp-native-win-x64
+          path: artifacts/packages
       - name: Build solution
         run: dotnet build RabbitRDP.sln -c Release
       - name: Test solution
@@ -22,12 +27,17 @@ jobs:
 
   managed-linux:
     name: Managed (Linux)
+    needs: native-linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - uses: actions/download-artifact@v4
+        with:
+          name: rabbitrdp-native-linux-x64
+          path: artifacts/packages
       - name: Build portable projects
         run: |
           dotnet build RabbitRDP.Core/RabbitRDP.Core.csproj -c Release
@@ -68,6 +78,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Pack native NuGet
+        run: |
+          chmod +x tools/pack-native.sh
+          tools/pack-native.sh --skip-native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rabbitrdp-native-linux-x64
+          path: artifacts/packages/*.nupkg
+          if-no-files-found: error
       - name: Build Linux tar.gz
         run: |
           chmod +x tools/build-release-linux.sh
@@ -132,8 +151,19 @@ jobs:
         run: |
           $dll = 'native/out/build/x64/Release/superrdp_shim.dll'
           if (-not (Test-Path $dll)) { throw "shim DLL missing: $dll" }
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Pack native NuGet
+        shell: pwsh
+        run: ./tools/pack-native.ps1 -SkipNative
       - uses: actions/upload-artifact@v4
         with:
           name: superrdp_shim-windows-x64
           path: native/out/build/x64/Release/*.dll
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rabbitrdp-native-win-x64
+          path: artifacts/packages/*.nupkg
           if-no-files-found: error

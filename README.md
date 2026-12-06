@@ -267,12 +267,19 @@ powershell -File native\freerdp2.ps1
 # 3. native shim       -> native\out\build\x64\Release\*.dll
 powershell -File native\build.ps1
 
-# 4. applications
+# 4. native runtime package (local NuGet feed: artifacts/packages)
+powershell -File tools\pack-native.ps1 -SkipNative
+
+# 5. applications
 dotnet build rabbitrdp\RabbitRDP.csproj -c Release
 dotnet build RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj -c Release
 # outputs: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe
 #          RabbitRDP.Avalonia\bin\Release\net8.0\RabbitRDP.Avalonia.exe
 ```
+
+Native libraries are delivered as the `RabbitRDP.Native` NuGet package and copied
+to `runtimes\<rid>\native` in the build output, so the apps run directly after
+`dotnet build` without manual DLL copying.
 
 On Linux the shim is built by CMake against the distribution's FreeRDP 3 packages:
 
@@ -282,6 +289,7 @@ sudo apt-get install -y cmake ninja-build pkg-config \
     libavcodec-dev libavutil-dev libswresample-dev libswscale-dev \
     libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
 bash native/build.sh
+tools/pack-native.sh --skip-native --version "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)"
 dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
     -c Release -r linux-x64 --self-contained true -o publish/linux
 ```

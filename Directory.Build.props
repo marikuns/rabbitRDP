@@ -1,6 +1,7 @@
 <Project>
   <PropertyGroup>
     <Version>0.25.0</Version>
+    <RabbitRdpNativeVersion Condition="'$(RabbitRdpNativeVersion)' == ''">$(Version)</RabbitRdpNativeVersion>
     <Company>RabbitRDP</Company>
     <Product>RabbitRDP</Product>
     <Description>RDP client with one window per remote monitor</Description>

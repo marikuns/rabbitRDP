@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <PackageId>RabbitRDP.Native</PackageId>
+    <Description>Native RDP engine shim and runtime libraries for RabbitRDP.</Description>
+    <Authors>RabbitRDP</Authors>
+    <PackageTags>rdp;remote-desktop;native</PackageTags>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+
+  <!-- Only RIDs that were actually built are packed. A release package should be
+       produced on a machine/CI step that has all desired artifacts staged. -->
+  <ItemGroup Condition="Exists('..\native\out\runtime\win-x64')">
+    <None Include="..\native\out\runtime\win-x64\**\*"
+          Pack="true"
+          PackagePath="runtimes/win-x64/native/" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\native\out\runtime\linux-x64')">
+    <None Include="..\native\out\runtime\linux-x64\**\*"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native/" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\native\out\runtime\osx-x64')">
+    <None Include="..\native\out\runtime\osx-x64\**\*"
+          Pack="true"
+          PackagePath="runtimes/osx-x64/native/" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\native\out\runtime\osx-arm64')">
+    <None Include="..\native\out\runtime\osx-arm64\**\*"
+          Pack="true"
+          PackagePath="runtimes/osx-arm64/native/" />
+  </ItemGroup>
+
+</Project>

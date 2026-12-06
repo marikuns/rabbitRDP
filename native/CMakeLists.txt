@@ -45,6 +45,12 @@ if(MSVC)
     target_compile_options(superrdp_shim PRIVATE /utf-8)
 endif()
 set_target_properties(superrdp_shim PROPERTIES OUTPUT_NAME "superrdp_shim")
+if(APPLE)
+    # the shim loads FreeRDP/OpenSSL/FFmpeg from the same runtimes/<rid>/native folder
+    set_target_properties(superrdp_shim PROPERTIES INSTALL_RPATH "@loader_path")
+elseif(UNIX)
+    set_target_properties(superrdp_shim PROPERTIES INSTALL_RPATH "$ORIGIN")
+endif()
 
 install(TARGETS superrdp_shim
     RUNTIME DESTINATION bin

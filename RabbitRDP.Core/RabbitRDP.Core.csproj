@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <ItemGroup>
+    <!-- Native runtime assets (superrdp_shim + FreeRDP/OpenSSL/FFmpeg) are
+         delivered through the standard runtimes/<rid>/native layout. -->
+    <PackageReference Include="RabbitRDP.Native" Version="$(RabbitRdpNativeVersion)" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
