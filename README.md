@@ -55,9 +55,10 @@ and work as if those monitors were local displays.
 
 1. Download the latest `RabbitRDP-<version>-win-x64.zip` from
    [Releases](https://github.com/marikuns/rabbitRDP/releases) and unpack it into any folder.
-2. Install the **.NET 8 Desktop Runtime** (the package is framework-dependent).
-3. Run `RabbitRDP.exe` — the connection manager opens. Use "Add machine…", enter the
+2. Run `RabbitRDP.exe` — the connection manager opens. Use "Add machine…", enter the
    server address and credentials, then "Connect".
+
+The package is self-contained: no separate .NET runtime installation is required.
 
 Settings live in `config.json` next to the exe (created from `config.example.json` on
 first run; an existing file is never overwritten on update). Profiles can be moved
@@ -234,8 +235,9 @@ powershell -File tools\build-release.ps1
 powershell -File tools\build-release.ps1 -Version 0.2.0
 ```
 
-The script builds the native shim and the WPF client, publishes to `dist\RabbitRDP-<version>\`
-and packs the files **at the root** of `dist\RabbitRDP-<version>-win-x64.zip`.
+The script builds the native shim and the WPF client, publishes a self-contained
+`win-x64` build to `dist\RabbitRDP-<version>\` and packs the files **at the root** of
+`dist\RabbitRDP-<version>-win-x64.zip`.
 The default version comes from `Directory.Build.props` (`<Version>`);
 `-SkipNative` reuses the already built `native\out\build\x64\Release\superrdp_shim.dll`.
 

@@ -126,7 +126,7 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Write-Host "Publishing rabbitrdp (WPF) $Version..." -ForegroundColor Cyan
 Run 'dotnet' @(
     'publish', (Join-Path $root 'rabbitrdp\RabbitRDP.csproj'),
-    '-c', 'Release', '-r', 'win-x64', '--self-contained', 'false',
+    '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
     '-o', $stage, "-p:Version=$Version", '-nologo'
 )
 

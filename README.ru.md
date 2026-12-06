@@ -62,9 +62,10 @@ RDP-клиент для Windows: одна сессия, но не один «т�
 
 1. Скачайте последний архив `RabbitRDP-<version>-win-x64.zip` из
    [Releases](https://github.com/marikuns/rabbitRDP/releases) и распакуйте в любую папку.
-2. Поставьте **.NET 8 Desktop Runtime** (пакет framework-dependent).
-3. Запустите `RabbitRDP.exe` — откроется менеджер подключений. «Добавить машину…»,
+2. Запустите `RabbitRDP.exe` — откроется менеджер подключений. «Добавить машину…»,
    адрес сервера и креды, «Подключиться».
+
+Пакет self-contained: отдельно ставить .NET Runtime не нужно.
 
 Настройки лежат в `config.json` рядом с exe (при первом запуске создаётся из
 `config.example.json`; существующий файл при обновлении не перезаписывается).
@@ -240,8 +241,9 @@ powershell -File tools\build-release.ps1
 powershell -File tools\build-release.ps1 -Version 0.2.0
 ```
 
-Скрипт собирает нативный shim и WPF-клиент, публикует в `dist\RabbitRDP-<version>\`
-и упаковывает файлы **в корень** `dist\RabbitRDP-<version>-win-x64.zip`.
+Скрипт собирает нативный shim и WPF-клиент, публикует self-contained `win-x64`-сборку
+в `dist\RabbitRDP-<version>\` и упаковывает файлы **в корень**
+`dist\RabbitRDP-<version>-win-x64.zip`.
 Версия по умолчанию берётся из `Directory.Build.props` (`<Version>`);
 `-SkipNative` использует уже собранный `native\out\build\x64\Release\superrdp_shim.dll`.
 
