@@ -91,6 +91,22 @@ RDP-клиент для Windows и Linux: одна сессия, но не од�
   `Win`, `Alt+Tab`, `Ctrl+Esc` или `Ctrl+Alt+Del`. Звук идёт через PulseAudio, если он
   доступен.
 
+### Ярлык приложения
+
+Linux (пункт меню и значок на рабочем столе):
+
+```bash
+tools/install-shortcut.sh ~/rabbitrdp-run
+# удалить: tools/install-shortcut.sh --remove
+```
+
+Windows (меню «Пуск» + рабочий стол):
+
+```powershell
+powershell -File tools\install-shortcut.ps1 -AppDir .\dist\RabbitRDP-0.25.0
+# WPF-клиент: -Wpf; удалить: -Remove
+```
+
 Настройки лежат в `config.json` рядом с exe (при первом запуске создаётся из
 `config.example.json`; существующий файл при обновлении не перезаписывается).
 Переносить профили можно вместе с этой папкой.

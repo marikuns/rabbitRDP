@@ -85,6 +85,22 @@ Both packages are self-contained: no separate .NET runtime installation is requi
   `Ctrl+Alt+Del` to the remote session instead. Sound uses the PulseAudio backend when
   available.
 
+### Desktop shortcut
+
+Linux (installs a menu entry and a desktop icon):
+
+```bash
+tools/install-shortcut.sh ~/rabbitrdp-run
+# remove: tools/install-shortcut.sh --remove
+```
+
+Windows (Start Menu + Desktop):
+
+```powershell
+powershell -File tools\install-shortcut.ps1 -AppDir .\dist\RabbitRDP-0.25.0
+# WPF client: -Wpf; remove: -Remove
+```
+
 Settings live in `config.json` next to the exe (created from `config.example.json` on
 first run; an existing file is never overwritten on update). Profiles can be moved
 together with this folder.
