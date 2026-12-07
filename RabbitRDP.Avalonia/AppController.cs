@@ -347,7 +347,7 @@ public sealed class AppController
         _liveLayoutBusy = true;
         try
         {
-            var result = await Session.ApplyLayoutAsync(normalized, TimeSpan.FromSeconds(2));
+            var result = await Session.ApplyLayoutAsync(normalized, TimeSpan.FromSeconds(3));
             if (result != LiveLayoutResult.Applied)
             {
                 Log.WriteRaw("WARN", $"live layout ({reason}): {result}");
@@ -355,7 +355,7 @@ public sealed class AppController
             }
 
             if (boundsChanged &&
-                !await WaitForDesktopSizeAsync(expectedWidth, expectedHeight, TimeSpan.FromSeconds(2)))
+                !await WaitForDesktopSizeAsync(expectedWidth, expectedHeight, TimeSpan.FromSeconds(5)))
             {
                 Log.WriteRaw("WARN",
                     $"live layout ({reason}): desktop stayed {Session.DesktopWidth}×{Session.DesktopHeight}, " +

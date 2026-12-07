@@ -852,8 +852,10 @@ static void srdp_display_pump(freerdp* instance)
 	}
 	else
 	{
+		/* Windows ignores a layout sent too soon after DisplayControlCaps.
+		 * FreeRDP's own clients wait 500 ms here (RESIZE_MIN_DELAY_NS). */
 		const ULONGLONG elapsed = GetTickCount64() - g_disp_caps_tick;
-		if (elapsed < 350)
+		if (elapsed < 500)
 		{
 			busy = TRUE;
 		}
@@ -902,13 +904,38 @@ static void srdp_display_pump(freerdp* instance)
 		return;
 	}
 
+	/* [MS-RDPEDISP] positions monitors relative to the primary monitor, which
+	 * must sit at (0,0). The managed layout uses local screen coordinates, so
+	 * shift the whole group by the primary's position. Reconnect does the same
+	 * through freerdp_settings_set_monitor_def_array_sorted(); without this the
+	 * server silently ignores the layout. */
+	INT32 origin_x = 0;
+	INT32 origin_y = 0;
+	BOOL have_primary = FALSE;
+	for (UINT32 i = 0; i < count; i++)
+	{
+		if (monitors[i].is_primary)
+		{
+			origin_x = monitors[i].x;
+			origin_y = monitors[i].y;
+			have_primary = TRUE;
+			break;
+		}
+	}
+	if (!have_primary)
+	{
+		origin_x = monitors[0].x;
+		origin_y = monitors[0].y;
+	}
+
 	for (UINT32 i = 0; i < count; i++)
 	{
 		const rdpMonitor* monitor = &monitors[i];
 		DISPLAY_CONTROL_MONITOR_LAYOUT* layout = &layouts[i];
-		layout->Flags = monitor->is_primary ? DISPLAY_CONTROL_MONITOR_PRIMARY : 0;
-		layout->Left = monitor->x;
-		layout->Top = monitor->y;
+		const BOOL primary = monitor->is_primary || (!have_primary && i == 0);
+		layout->Flags = primary ? DISPLAY_CONTROL_MONITOR_PRIMARY : 0;
+		layout->Left = monitor->x - origin_x;
+		layout->Top = monitor->y - origin_y;
 		layout->Width = (UINT32)monitor->width;
 		layout->Height = (UINT32)monitor->height;
 		layout->Orientation = ORIENTATION_LANDSCAPE;
@@ -919,6 +946,10 @@ static void srdp_display_pump(freerdp* instance)
 		    : 0;
 		layout->DeviceScaleFactor =
 		    settings ? freerdp_settings_get_uint32(settings, FreeRDP_DeviceScaleFactor) : 0;
+
+		srdp_log(2, "display control: layout[%u]: %ux%u at %d,%d%s", i,
+		         (unsigned)layout->Width, (unsigned)layout->Height, (int)layout->Left,
+		         (int)layout->Top, primary ? " (primary)" : "");
 	}
 
 	const UINT rc = disp->SendMonitorLayout(disp, count, layouts);

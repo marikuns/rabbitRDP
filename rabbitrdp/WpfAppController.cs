@@ -348,7 +348,7 @@ internal sealed class WpfAppController
         _liveLayoutBusy = true;
         try
         {
-            var result = await Session.ApplyLayoutAsync(normalized, TimeSpan.FromSeconds(2))
+            var result = await Session.ApplyLayoutAsync(normalized, TimeSpan.FromSeconds(3))
                                         .ConfigureAwait(true);
             if (result != LiveLayoutResult.Applied)
             {
@@ -357,7 +357,7 @@ internal sealed class WpfAppController
             }
 
             if (boundsChanged &&
-                !await WaitForDesktopSizeAsync(expectedWidth, expectedHeight, TimeSpan.FromSeconds(2))
+                !await WaitForDesktopSizeAsync(expectedWidth, expectedHeight, TimeSpan.FromSeconds(5))
                     .ConfigureAwait(true))
             {
                 Log.WriteRaw("WARN",
