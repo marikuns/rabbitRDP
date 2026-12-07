@@ -17,4 +17,12 @@ public sealed class BitrateUnitsTests
         Assert.Equal(unit, scale.Unit);
         Assert.Equal(formatted, BitrateUnits.Format(averageMbps, scale));
     }
+
+    [Fact]
+    public void EffectiveBytesPrefersGraphicsWhenTransportCounterLags()
+    {
+        var metrics = new ConnectionMetrics(0, 0, 100, 0, 0, true, 0, 5_000);
+
+        Assert.Equal(5_000, metrics.EffectiveBytesReceived);
+    }
 }

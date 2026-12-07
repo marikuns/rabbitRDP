@@ -641,7 +641,7 @@ public sealed partial class MonitorWindow : Window
         _bitrateSamples.Clear();
         var metrics = _session.GetMetrics();
         _lastMetricsTick = Environment.TickCount64;
-        _lastMetricsBytesReceived = Math.Max(metrics.BytesReceived, metrics.BytesGraphics);
+        _lastMetricsBytesReceived = metrics.EffectiveBytesReceived;
         _lastMetricsFrames = metrics.FramesTotal;
         ConnectionInfoLine.Text =
             $"ping: {PingText(metrics)}, fps: 0, UDP: {(metrics.UdpActive ? "on" : "off")}";
@@ -673,7 +673,7 @@ public sealed partial class MonitorWindow : Window
             ? 1.0
             : Math.Max(0.001, (now - _lastMetricsTick) / 1000.0);
         var framesDelta = Math.Max(0, metrics.FramesTotal - _lastMetricsFrames);
-        var received = Math.Max(metrics.BytesReceived, metrics.BytesGraphics);
+        var received = metrics.EffectiveBytesReceived;
         var bytesDelta = Math.Max(0, received - _lastMetricsBytesReceived);
 
         _lastMetricsTick = now;

@@ -12,4 +12,12 @@ public readonly record struct ConnectionMetrics(
     int BandwidthKbps,
     bool UdpActive,
     long FramesTotal,
-    long BytesGraphics);
+    long BytesGraphics)
+{
+    /// <summary>
+    /// Best available received-byte counter for the bitrate. RDPGFX payload
+    /// counters also grow for graphics delivered over the UDP tunnel, where
+    /// the transport counter can stay almost flat.
+    /// </summary>
+    public long EffectiveBytesReceived => Math.Max(BytesReceived, BytesGraphics);
+}
