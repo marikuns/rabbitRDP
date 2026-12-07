@@ -67,6 +67,7 @@ public sealed partial class MonitorWindow : Window
     private const int BitrateSampleCount = 60;
     private const double BitrateChartWidth = 170;
     private const double BitrateChartHeight = 28;
+    private Win32Properties.CustomWndProcHookCallback? _wndProcHook;
     private readonly List<double> _bitrateSamples = new();
     private bool _connectionInfoVisible;
     private DispatcherTimer? _connectionInfoTimer;
@@ -161,6 +162,11 @@ public sealed partial class MonitorWindow : Window
         Loaded += (_, _) =>
         {
             _windowShown = true;
+            if (OperatingSystem.IsWindows() && _wndProcHook is null)
+            {
+                _wndProcHook = OnWin32WndProc;
+                Win32Properties.AddWndProcHookCallback(this, _wndProcHook);
+            }
             // apply the saved geometry once more: on X11 the window manager may
             // have reparented the window after the first request
             if (_pendingPixels is { } pending)
@@ -177,6 +183,11 @@ public sealed partial class MonitorWindow : Window
         Closed += (_, _) =>
         {
             _closing = true;
+            if (_wndProcHook is not null)
+            {
+                Win32Properties.RemoveWndProcHookCallback(this, _wndProcHook);
+                _wndProcHook = null;
+            }
             if (ReferenceEquals(_activeWindow, this))
                 _activeWindow = null;
             ReleaseAllKeys();
@@ -1079,8 +1090,56 @@ public sealed partial class MonitorWindow : Window
     /// <summary>Minimizes only this monitor window (hotkey action).</summary>
     public void MinimizeWindow()
     {
+        if (_closing || WindowState == WindowState.Minimized)
+            return;
         ControlBar.HideToTail();
+        if (_fullscreen)
+            PrepareFullscreenForMinimize();
         WindowState = WindowState.Minimized;
+    }
+
+    /// <summary>
+    /// Avalonia exits WindowState.FullScreen before minimizing and restores the
+    /// old windowed rect, so the taskbar snapshot shows a windowed-size preview.
+    /// Flatten fullscreen into a normal window covering the monitor first, then
+    /// minimize; the sticky fullscreen logic restores the state afterwards.
+    /// </summary>
+    private void PrepareFullscreenForMinimize()
+    {
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen is null)
+            return;
+
+        var bounds = screen.Bounds;
+        _syncingFullscreenState = true;
+        try
+        {
+            WindowState = WindowState.Normal;
+            SetWindowPixels(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        }
+        finally
+        {
+            _syncingFullscreenState = false;
+        }
+
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: flattened fullscreen to " +
+            $"{bounds.Width}×{bounds.Height} at {bounds.X},{bounds.Y} for minimize");
+    }
+
+    /// <summary>Intercepts a system minimize so fullscreen keeps full-monitor geometry.</summary>
+    private nint OnWin32WndProc(nint hWnd, uint msg, nint wParam, nint lParam, ref bool handled)
+    {
+        const uint WM_SYSCOMMAND = 0x0112;
+        const long SC_MINIMIZE = 0xF020;
+
+        if (msg == WM_SYSCOMMAND && (wParam.ToInt64() & 0xFFF0) == SC_MINIMIZE && _fullscreen)
+        {
+            handled = true;
+            Dispatcher.UIThread.Post(MinimizeWindow, DispatcherPriority.Send);
+        }
+
+        return 0;
     }
 
     /// <summary>Retracts this window's control bar into its tail.</summary>
