@@ -417,6 +417,8 @@ public sealed class AppController
                       logLevel, quality, cfg.Microphone);
 
         ShowAll();
+        Session.Clipboard ??= _windows.Count > 0 ? _windows[0].Clipboard : null;
+        Session.EnableClipboardSync();
         _debugWindow?.Show();
         WindowsChanged?.Invoke();
 

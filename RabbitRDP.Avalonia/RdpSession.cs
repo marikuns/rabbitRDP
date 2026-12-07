@@ -404,6 +404,13 @@ internal sealed class RdpSession : IDisposable, IDebugPreviewSource, IFrameTarge
         }
     }
 
+    /// <summary>Starts clipboard polling after the window/clipboard is available.</summary>
+    public void EnableClipboardSync()
+    {
+        if (_profileClipboard && Clipboard is not null && _clipboardTimer is null)
+            StartClipboardSync();
+    }
+
     private void StartClipboardSync()
     {
         if (!_profileClipboard || Clipboard is null)
