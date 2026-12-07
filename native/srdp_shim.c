@@ -30,8 +30,10 @@
 #include <freerdp/constants.h>
 #include <freerdp/channels/channels.h>
 #include <freerdp/channels/cliprdr.h>
+#include <freerdp/channels/drdynvc.h>
 #include <freerdp/client/cliprdr.h>
 #include <freerdp/event.h>
+#include <freerdp/multitransport.h>
 #include <winpr/crt.h>
 #include <winpr/synch.h>
 #include <winpr/thread.h>
@@ -145,6 +147,18 @@ static BOOL g_clipboard_dirty = FALSE;
 static uint8_t* g_clipboard_local = NULL;
 static int32_t g_clipboard_local_size = 0;
 static srdp_clipboard_text_cb g_clipboard_text_cb = NULL;
+
+/* Connection metrics: FreeRDP stats are sampled on the RDP thread; the UI
+ * reads only the protected snapshot. */
+static CRITICAL_SECTION g_metrics_lock;
+static srdp_metrics g_metrics;
+static volatile LONG g_frame_total = 0;
+static int g_metrics_indexes_ready = 0;
+static size_t g_stat_bytes_received = (size_t)-1;
+static size_t g_stat_bytes_sent = (size_t)-1;
+static size_t g_stat_bandwidth_kbps = (size_t)-1;
+static size_t g_stat_rtt_base = (size_t)-1;
+static size_t g_stat_rtt_average = (size_t)-1;
 
 static void srdp_log(int32_t level, const char* fmt, ...);
 
@@ -422,6 +436,87 @@ static void srdp_clipboard_reset(void)
 	LeaveCriticalSection(&g_clipboard_lock);
 }
 
+/* ------------------------------------------------------------------ */
+/* connection metrics                                                  */
+/* ------------------------------------------------------------------ */
+
+static void srdp_metrics_init_indexes(void)
+{
+	size_t index;
+
+	if (g_metrics_indexes_ready)
+		return;
+
+	const size_t count = freerdp_client_stats_max_index();
+	for (index = 0; index < count; index++)
+	{
+		const char* name = freerdp_client_stats_name_for_index(index);
+		if (!name)
+			continue;
+		if (strcmp(name, "NETWORK_BYTES_RECEIVED") == 0)
+			g_stat_bytes_received = index;
+		else if (strcmp(name, "NETWORK_BYTES_SENT") == 0)
+			g_stat_bytes_sent = index;
+		else if (strcmp(name, "NETWORK_BANDWIDTH_KBPS") == 0)
+			g_stat_bandwidth_kbps = index;
+		else if (strcmp(name, "NETWORK_RTT_BASE_MS") == 0)
+			g_stat_rtt_base = index;
+		else if (strcmp(name, "NETWORK_RTT_AVERAGE_MS") == 0)
+			g_stat_rtt_average = index;
+	}
+
+	g_metrics_indexes_ready = 1;
+}
+
+static uint64_t srdp_metrics_stat(const rdpContext* context, size_t index)
+{
+	if (!context || index == (size_t)-1)
+		return 0;
+	return freerdp_client_stats_value_for_index(context, index);
+}
+
+static void srdp_metrics_sample(rdpContext* context)
+{
+	srdp_metrics metrics;
+
+	if (!context)
+		return;
+
+	memset(&metrics, 0, sizeof(metrics));
+
+	metrics.bytes_received = srdp_metrics_stat(context, g_stat_bytes_received);
+	metrics.bytes_sent = srdp_metrics_stat(context, g_stat_bytes_sent);
+	metrics.bandwidth_kbps = (int32_t)srdp_metrics_stat(context, g_stat_bandwidth_kbps);
+	metrics.rtt_base_ms = (int32_t)srdp_metrics_stat(context, g_stat_rtt_base);
+	metrics.rtt_ms = (int32_t)srdp_metrics_stat(context, g_stat_rtt_average);
+	if (metrics.rtt_ms <= 0)
+		metrics.rtt_ms = metrics.rtt_base_ms;
+	metrics.frames_total = (uint64_t)srdp_atomic_load(&g_frame_total);
+	metrics.udp_active =
+	    (freerdp_multitransport_get_tunnel_state(context, TUNNELTYPE_UDPFECR) ==
+	         FREERDP_MULTITRANSPORT_TUNNEL_READY ||
+	     freerdp_multitransport_get_tunnel_state(context, TUNNELTYPE_UDPFECL) ==
+	         FREERDP_MULTITRANSPORT_TUNNEL_READY)
+	        ? 1
+	        : 0;
+
+	EnterCriticalSection(&g_metrics_lock);
+	g_metrics = metrics;
+	LeaveCriticalSection(&g_metrics_lock);
+}
+
+static void srdp_metrics_reset(void)
+{
+	InterlockedExchange(&g_frame_total, 0);
+
+	if (!g_initialized)
+		return;
+
+	EnterCriticalSection(&g_metrics_lock);
+	memset(&g_metrics, 0, sizeof(g_metrics));
+	LeaveCriticalSection(&g_metrics_lock);
+}
+
 /* logging */
 static int32_t g_log_level = 2; /* info */
 static LONG g_logger_installed = 0;
@@ -675,6 +770,7 @@ static BOOL srdp_end_paint(rdpContext* context)
 			return TRUE;
 
 		g_frame_cb(g_user, gdi->primary_buffer, (int32_t)gdi->stride, x0, y0, x1 - x0, y1 - y0);
+		InterlockedIncrement(&g_frame_total);
 
 		static LONG frame_count = 0;
 		const LONG n = InterlockedIncrement(&frame_count);
@@ -1357,6 +1453,7 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 
 	srdp_log(2, "entering event loop");
 
+	ULONGLONG last_metrics_sample = 0;
 	for (;;)
 	{
 		while (!freerdp_shall_disconnect_context(instance->context) &&
@@ -1389,6 +1486,11 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 			}
 
 			srdp_clipboard_pump();
+			if (tick - last_metrics_sample >= 1000)
+			{
+				srdp_metrics_sample(instance->context);
+				last_metrics_sample = tick;
+			}
 
 			const ULONGLONG elapsed = GetTickCount64() - tick;
 			if (elapsed > 500)
@@ -1543,6 +1645,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	{
 		InitializeCriticalSection(&g_lock);
 		InitializeCriticalSection(&g_clipboard_lock);
+		InitializeCriticalSection(&g_metrics_lock);
 		g_initialized = 1;
 #ifdef _WIN32
 		WSADATA wsa;
@@ -1552,6 +1655,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	}
 
 	srdp_clipboard_reset();
+	srdp_metrics_reset();
 
 	InterlockedExchange(&g_connected, 0);
 	InterlockedExchange(&g_reconnect_requested, 0);
@@ -1569,6 +1673,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	rdpContext* context = freerdp_client_context_new(&entry);
 	if (!context)
 		return SRDP_ERR_ALLOC;
+	srdp_metrics_init_indexes();
 	g_instance = context->instance;
 
 	g_thread = CreateThread(NULL, 0, srdp_thread_proc, g_instance, 0, NULL);
@@ -1631,6 +1736,7 @@ SRDP_API void srdp_stop(void)
 		freerdp_client_context_free(instance->context);
 
 	srdp_clipboard_reset();
+	srdp_metrics_reset();
 	srdp_reset_capabilities();
 	notify_state(SRDP_STATE_DISCONNECTED, NULL);
 }
@@ -1685,6 +1791,21 @@ SRDP_API int32_t srdp_state(void)
 SRDP_API int32_t srdp_capabilities(void)
 {
 	return (int32_t)srdp_atomic_load(&g_capabilities);
+}
+
+SRDP_API int32_t srdp_metrics_get(srdp_metrics* out)
+{
+	if (!out)
+		return SRDP_ERR_PARAM;
+
+	memset(out, 0, sizeof(*out));
+	if (!g_initialized || srdp_atomic_load(&g_connected) != 1)
+		return 0;
+
+	EnterCriticalSection(&g_metrics_lock);
+	*out = g_metrics;
+	LeaveCriticalSection(&g_metrics_lock);
+	return 1;
 }
 
 SRDP_API void srdp_clipboard_set_text(const uint8_t* utf16, int32_t bytes)

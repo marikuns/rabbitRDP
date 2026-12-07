@@ -127,6 +127,7 @@
     "controlbar.unpin": "Unpin (not always on top)",
     "controlbar.fit": "Toggle fit mode: contain / stretch",
     "controlbar.sizeToWindow": "Resize the monitor to the window’s visible area (reconnects)",
+    "controlbar.connectionInfo": "Show connection information",
     "controlbar.reconnect": "Reconnect with the current settings",
     "controlbar.close": "Close this window",
     "controlbar.button.connections": "Connections",
@@ -136,6 +137,7 @@
     "controlbar.button.alwaysOnTop": "Always on top",
     "controlbar.button.fit": "Fit",
     "controlbar.button.sizeToWindow": "Size to window",
+    "controlbar.button.connectionInfo": "Connection info",
     "controlbar.button.reconnect": "Reconnect",
     "controlbar.button.disconnect": "Close",
 

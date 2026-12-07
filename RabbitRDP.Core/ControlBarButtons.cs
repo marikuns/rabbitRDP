@@ -37,6 +37,7 @@ public static class ControlBarButtonCatalog
     public const string AlwaysOnTop = "alwaysOnTop";
     public const string Fit = "fit";
     public const string SizeToWindow = "sizeToWindow";
+    public const string ConnectionInfo = "connectionInfo";
     public const string Reconnect = "reconnect";
     public const string Disconnect = "disconnect";
 
@@ -50,6 +51,7 @@ public static class ControlBarButtonCatalog
         new(AlwaysOnTop, "controlbar.button.alwaysOnTop"),
         new(Fit, "controlbar.button.fit"),
         new(SizeToWindow, "controlbar.button.sizeToWindow"),
+        new(ConnectionInfo, "controlbar.button.connectionInfo"),
         new(Reconnect, "controlbar.button.reconnect"),
         new(Disconnect, "controlbar.button.disconnect", AlwaysVisible: true),
     ];

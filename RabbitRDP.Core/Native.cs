@@ -45,6 +45,18 @@ public static class Native
     public delegate void ClipboardTextCb(nint user, nint utf16, int bytes);
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct SrdpMetrics
+    {
+        public int RttMs;
+        public int RttBaseMs;
+        public long BytesReceived;
+        public long BytesSent;
+        public int BandwidthKbps;
+        public int UdpActive;
+        public long FramesTotal;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct SrdpConfig
     {
         [MarshalAs(UnmanagedType.LPStr)] public string Host;
@@ -110,6 +122,10 @@ public static class Native
     /// <summary>Current negotiated capability mask (<see cref="SessionCapabilities"/>).</summary>
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern int srdp_capabilities();
+
+    /// <summary>Reads the latest session metrics snapshot.</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int srdp_metrics_get(out SrdpMetrics metrics);
 
     /// <summary>Replaces the local clipboard text advertised to the session.</summary>
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

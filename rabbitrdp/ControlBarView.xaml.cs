@@ -73,6 +73,7 @@ internal sealed partial class ControlBarView : UserControl
             Retract();
             _host?.SyncMonitorToWindow();
         };
+        ConnectionInfoButton.Click += (_, _) => _host?.ToggleConnectionInfo();
         ReconnectButton.Click += (_, _) =>
         {
             Retract();
@@ -306,6 +307,7 @@ internal sealed partial class ControlBarView : UserControl
         ControlBarButtonCatalog.AlwaysOnTop => AlwaysOnTopButton,
         ControlBarButtonCatalog.Fit => FitButton,
         ControlBarButtonCatalog.SizeToWindow => SizeToWindowButton,
+        ControlBarButtonCatalog.ConnectionInfo => ConnectionInfoButton,
         ControlBarButtonCatalog.Reconnect => ReconnectButton,
         ControlBarButtonCatalog.Disconnect => DisconnectButton,
         _ => null,

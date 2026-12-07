@@ -23,6 +23,7 @@ public static class Icons
     public const Symbol Unpin = Symbol.PinOff;
     public const Symbol Fit = Symbol.ArrowFit;
     public const Symbol SizeToWindow = Symbol.ArrowMinimize;
+    public const Symbol ConnectionInfo = Symbol.DataUsage;
     public const Symbol Reconnect = Symbol.ArrowClockwise;
     public const Symbol Disconnect = Symbol.Power;
 

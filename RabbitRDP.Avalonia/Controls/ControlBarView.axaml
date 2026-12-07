@@ -54,6 +54,10 @@
                 ToolTip.Tip="Сделать монитор равным видимой области окна (с переподключением)">
           <icons:SymbolIcon Symbol="{x:Static local:Icons.SizeToWindow}" />
         </Button>
+        <Button x:Name="ConnectionInfoButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="Показать информацию о соединении">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.ConnectionInfo}" />
+        </Button>
         <Button x:Name="ReconnectButton" Theme="{StaticResource IconButton}"
                 ToolTip.Tip="Переподключиться с текущими настройками">
           <icons:SymbolIcon Symbol="{x:Static local:Icons.Reconnect}" />

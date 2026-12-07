@@ -70,6 +70,16 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     public SessionCapabilityState CapabilityState =>
         new(Capabilities, _profileAudio, _profileMicrophone, _profileClipboard, _connected);
 
+    /// <summary>Latest network/graphics metrics; zeros when not connected.</summary>
+    public ConnectionMetrics GetMetrics()
+    {
+        if (Native.srdp_metrics_get(out var m) == 0)
+            return default;
+
+        return new ConnectionMetrics(m.RttMs, m.RttBaseMs, m.BytesReceived, m.BytesSent,
+                                     m.BandwidthKbps, m.UdpActive != 0, m.FramesTotal);
+    }
+
     /// <summary>
     /// Asked on the RDP thread when the server certificate changed. The handler
     /// must marshal to the UI thread itself. Null keeps the native auto-accept.

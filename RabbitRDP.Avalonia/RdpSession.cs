@@ -75,6 +75,16 @@ internal sealed class RdpSession : IDisposable, IDebugPreviewSource, IFrameTarge
     public SessionCapabilityState CapabilityState =>
         new(Capabilities, _profileAudio, _profileMicrophone, _profileClipboard, _connected);
 
+    /// <summary>Latest network/graphics metrics; zeros when not connected.</summary>
+    public ConnectionMetrics GetMetrics()
+    {
+        if (Native.srdp_metrics_get(out var m) == 0)
+            return default;
+
+        return new ConnectionMetrics(m.RttMs, m.RttBaseMs, m.BytesReceived, m.BytesSent,
+                                     m.BandwidthKbps, m.UdpActive != 0, m.FramesTotal);
+    }
+
     public int DesktopWidth => _frame.Width;
     public int DesktopHeight => _frame.Height;
     public bool IsConnected => _connected;

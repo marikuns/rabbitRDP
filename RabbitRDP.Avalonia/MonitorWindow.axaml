@@ -88,6 +88,32 @@
           </Border>
         </Canvas>
 
+        <!-- connection quality: toggled from the control bar, not persisted -->
+        <Border x:Name="ConnectionInfoOverlay" IsVisible="False"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="12" Padding="9,7" Width="236"
+                Background="#CC1B1B21" BorderBrush="#6646464E" BorderThickness="1"
+                CornerRadius="7" IsHitTestVisible="False" ZIndex="5">
+          <StackPanel>
+            <TextBlock x:Name="ConnectionInfoLine" FontSize="11"
+                       Foreground="{StaticResource Text}"
+                       Text="ping: -- ms, fps: 0, UDP: off" />
+            <Grid Margin="0,5,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <Canvas Width="170" Height="28" ClipToBounds="True" VerticalAlignment="Center">
+                <Polyline x:Name="BitrateLine" Stroke="{StaticResource Accent}"
+                          StrokeThickness="1.5" Points="0,28 170,28" />
+              </Canvas>
+              <TextBlock x:Name="BitrateText" Grid.Column="1" Margin="10,0,0,0"
+                         FontSize="10.5" Foreground="{StaticResource Muted}"
+                         VerticalAlignment="Center" Text="0.0 Mbit/s" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
         <!-- connection lost: dim the image and show an app-styled card -->
         <Grid x:Name="DisconnectedOverlay" IsVisible="False" Background="#B0000000">
           <Border Background="{StaticResource Surface}"

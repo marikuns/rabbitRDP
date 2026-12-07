@@ -71,6 +71,7 @@ Native.srdp_clipboard_set_text(localHandle.AddrOfPinnedObject(), localText.Lengt
 localHandle.Free();
 
 var deadline = DateTime.UtcNow.AddSeconds(seconds);
+var nextMetrics = DateTime.UtcNow;
 var mouseTests = 0;
 while (DateTime.UtcNow < deadline)
 {
@@ -79,6 +80,15 @@ while (DateTime.UtcNow < deadline)
     Native.srdp_mouse(0x0800 /* PTR_FLAGS_MOVE */, 100, 100);
     Native.srdp_keyboard(0x0000, 0x1E);
     mouseTests++;
+
+    if (DateTime.UtcNow >= nextMetrics)
+    {
+        nextMetrics = DateTime.UtcNow.AddSeconds(1);
+        if (Native.srdp_metrics_get(out var metrics) != 0)
+            Console.WriteLine($"[metrics] rtt={metrics.RttMs}ms rx={metrics.BytesReceived} " +
+                              $"tx={metrics.BytesSent} frames={metrics.FramesTotal} " +
+                              $"udp={metrics.UdpActive}");
+    }
 }
 
 Console.WriteLine($"final capabilities: 0x{Native.srdp_capabilities():X}");

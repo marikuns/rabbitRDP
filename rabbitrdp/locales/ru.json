@@ -127,6 +127,7 @@
     "controlbar.unpin": "Открепить (не поверх всех)",
     "controlbar.fit": "Переключить вписывание: contain / stretch",
     "controlbar.sizeToWindow": "Сделать монитор равным видимой области окна (с переподключением)",
+    "controlbar.connectionInfo": "Показать информацию о соединении",
     "controlbar.reconnect": "Переподключиться с текущими настройками",
     "controlbar.close": "Закрыть это окно",
     "controlbar.button.connections": "Подключения",
@@ -136,6 +137,7 @@
     "controlbar.button.alwaysOnTop": "Поверх всех окон",
     "controlbar.button.fit": "Вписывание",
     "controlbar.button.sizeToWindow": "Размер по окну",
+    "controlbar.button.connectionInfo": "Информация о соединении",
     "controlbar.button.reconnect": "Переподключиться",
     "controlbar.button.disconnect": "Закрыть",
 

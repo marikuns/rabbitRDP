@@ -78,6 +78,18 @@ extern "C"
 	 * utf16 points at UTF-16LE bytes and is valid only during the callback. */
 	typedef void (*srdp_clipboard_text_cb)(void* user, const uint8_t* utf16, int32_t bytes);
 
+	/* Snapshot of the current session's network/graphics metrics. */
+	typedef struct
+	{
+		int32_t rtt_ms;          /* average RTT, base RTT when the average is 0 */
+		int32_t rtt_base_ms;
+		uint64_t bytes_received; /* cumulative transport bytes */
+		uint64_t bytes_sent;
+		int32_t bandwidth_kbps;  /* server-reported estimate, 0 until known */
+		int32_t udp_active;      /* 1 when a UDP multitransport tunnel is ready */
+		uint64_t frames_total;   /* cumulative frame updates delivered to the client */
+	} srdp_metrics;
+
 	/* monitors: monitor_count * 6 int32: x, y, width, height, isPrimary, origScreen */
 	typedef struct
 	{
@@ -146,6 +158,10 @@ extern "C"
 
 	/* Current negotiated capability mask (SRDP_CAP_*). */
 	SRDP_API int32_t srdp_capabilities(void);
+
+	/* Current session metrics. Returns 1 when a connected session snapshot is
+	 * available, 0 otherwise (out is zeroed in that case). */
+	SRDP_API int32_t srdp_metrics_get(srdp_metrics* out);
 
 	/* Replace the local text advertised to the session. utf16 is UTF-16LE;
 	 * NULL/0 clears the local clipboard. Safe to call from another thread. */

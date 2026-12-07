@@ -109,6 +109,9 @@
                         FontFamily="Segoe UI Symbol"
                         Style="{StaticResource BarIconButton}"
                         ToolTip="{local:Loc controlbar.sizeToWindow}" />
+                <Button x:Name="ConnectionInfoButton" Content="&#xE9D9;"
+                        Style="{StaticResource BarIconButton}"
+                        ToolTip="{local:Loc controlbar.connectionInfo}" />
                 <Button x:Name="ReconnectButton" Content="&#xE72C;"
                         Style="{StaticResource BarIconButton}"
                         ToolTip="{local:Loc controlbar.reconnect}" />

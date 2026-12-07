@@ -12,6 +12,7 @@ internal static class ControlBarLabels
         ControlBarButtonCatalog.AlwaysOnTop => "Поверх всех окон",
         ControlBarButtonCatalog.Fit => "Вписывание",
         ControlBarButtonCatalog.SizeToWindow => "Размер по окну",
+        ControlBarButtonCatalog.ConnectionInfo => "Информация о соединении",
         ControlBarButtonCatalog.Reconnect => "Переподключиться",
         ControlBarButtonCatalog.Disconnect => "Закрыть",
         _ => key,

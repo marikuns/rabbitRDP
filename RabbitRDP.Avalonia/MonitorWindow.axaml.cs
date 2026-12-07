@@ -62,6 +62,16 @@ public sealed partial class MonitorWindow : Window
     private int _sessionState;
     private bool _topEdgeHoverAnnounced;
 
+    private const int BitrateSampleCount = 60;
+    private const double BitrateChartWidth = 170;
+    private const double BitrateChartHeight = 28;
+    private readonly double[] _bitrateSamples = new double[BitrateSampleCount];
+    private bool _connectionInfoVisible;
+    private DispatcherTimer? _connectionInfoTimer;
+    private long _lastMetricsTick;
+    private long _lastMetricsBytesReceived;
+    private long _lastMetricsFrames;
+
     // remote cursor (shape received from the RDP server)
     private readonly Dictionary<CursorKey, CursorCacheEntry> _cursorCache = new();
     private CursorUpdate? _cursorUpdate;
@@ -171,6 +181,7 @@ public sealed partial class MonitorWindow : Window
                 _activeWindow = null;
             ReleaseAllKeys();
             _uiTimer.Stop();
+            StopConnectionInfoTimer();
             session.DesktopResized -= OnDesktopResized;
             session.StateChanged -= OnSessionStateChanged;
             session.CursorChanged -= OnCursorChanged;
@@ -597,7 +608,105 @@ public sealed partial class MonitorWindow : Window
             }
             UpdateStateDot();
             UpdateCapabilities();
+            if (_connectionInfoVisible)
+                ResetConnectionInfo();
         });
+    }
+
+    /// <summary>Toggles the per-window connection info overlay.</summary>
+    public void ToggleConnectionInfo() => SetConnectionInfoVisible(!_connectionInfoVisible);
+
+    /// <summary>Shows or hides the per-window connection info overlay.</summary>
+    public void SetConnectionInfoVisible(bool visible)
+    {
+        _connectionInfoVisible = visible;
+        ConnectionInfoOverlay.IsVisible = visible;
+        if (!visible)
+        {
+            StopConnectionInfoTimer();
+            return;
+        }
+
+        ResetConnectionInfo();
+        _connectionInfoTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _connectionInfoTimer.Tick += OnConnectionInfoTick;
+        _connectionInfoTimer.Start();
+    }
+
+    private void ResetConnectionInfo()
+    {
+        Array.Clear(_bitrateSamples);
+        var metrics = _session.GetMetrics();
+        _lastMetricsTick = Environment.TickCount64;
+        _lastMetricsBytesReceived = metrics.BytesReceived;
+        _lastMetricsFrames = metrics.FramesTotal;
+        ConnectionInfoLine.Text =
+            $"ping: {PingText(metrics)}, fps: 0, UDP: {(metrics.UdpActive ? "on" : "off")}";
+        BitrateText.Text = "0.0 Mbit/s";
+        UpdateBitrateChart();
+    }
+
+    private void StopConnectionInfoTimer()
+    {
+        if (_connectionInfoTimer is null)
+            return;
+        _connectionInfoTimer.Stop();
+        _connectionInfoTimer.Tick -= OnConnectionInfoTick;
+        _connectionInfoTimer = null;
+    }
+
+    private void OnConnectionInfoTick(object? sender, EventArgs e) => UpdateConnectionInfo();
+
+    private void UpdateConnectionInfo()
+    {
+        var now = Environment.TickCount64;
+        var metrics = _session.GetMetrics();
+        var elapsed = _lastMetricsTick == 0
+            ? 1.0
+            : Math.Max(0.001, (now - _lastMetricsTick) / 1000.0);
+        var framesDelta = Math.Max(0, metrics.FramesTotal - _lastMetricsFrames);
+        var bytesDelta = Math.Max(0, metrics.BytesReceived - _lastMetricsBytesReceived);
+
+        _lastMetricsTick = now;
+        _lastMetricsFrames = metrics.FramesTotal;
+        _lastMetricsBytesReceived = metrics.BytesReceived;
+
+        var fps = (int)Math.Round(framesDelta / elapsed);
+        var mbps = bytesDelta * 8.0 / 1_000_000.0 / elapsed;
+        ConnectionInfoLine.Text =
+            $"ping: {PingText(metrics)}, fps: {fps}, UDP: {(metrics.UdpActive ? "on" : "off")}";
+        BitrateText.Text = $"{mbps:F1} Mbit/s";
+
+        Array.Copy(_bitrateSamples, 1, _bitrateSamples, 0, _bitrateSamples.Length - 1);
+        _bitrateSamples[^1] = mbps;
+        UpdateBitrateChart();
+    }
+
+    private static string PingText(ConnectionMetrics metrics) =>
+        metrics.RttMs > 0 ? metrics.RttMs.ToString() : "--";
+
+    private void UpdateBitrateChart()
+    {
+        var max = 1.0;
+        foreach (var value in _bitrateSamples)
+        {
+            if (value > max)
+                max = value;
+        }
+
+        var points = new List<Point>(BitrateSampleCount);
+        for (var i = 0; i < _bitrateSamples.Length; i++)
+        {
+            var x = i * BitrateChartWidth / (_bitrateSamples.Length - 1);
+            var y = BitrateChartHeight - 1 -
+                    _bitrateSamples[i] / max * (BitrateChartHeight - 2);
+            points.Add(new Point(x, y));
+        }
+
+        BitrateLine.Points = points;
     }
 
     private void OnCapabilitiesChanged(SessionCapabilities capabilities)
