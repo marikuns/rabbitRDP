@@ -45,7 +45,7 @@
     "global.hotkeys.cancel": "Cancel",
     "global.hotkeys.reset": "Reset",
     "global.hotkeys.resetAll": "Reset all",
-    "global.hotkeys.invalid": "Use an F-key, or a letter/digit together with Ctrl, Alt or Win.",
+    "global.hotkeys.invalid": "Use a modifier (Ctrl, Alt, Shift or Win) together with a key.",
     "global.hotkeys.conflict": "This combination is already used by: {0}",
     "hotkey.toggleControlBar": "Control bar",
     "hotkey.toggleFullscreen": "Fullscreen current window",

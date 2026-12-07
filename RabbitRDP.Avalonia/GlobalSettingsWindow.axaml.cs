@@ -319,11 +319,11 @@ public sealed partial class GlobalSettingsWindow : Window
             e.KeyModifiers.HasFlag(KeyModifiers.Alt),
             e.KeyModifiers.HasFlag(KeyModifiers.Shift),
             e.KeyModifiers.HasFlag(KeyModifiers.Meta),
-            VirtualKeyFromKey(e.Key));
+            HotkeyKeyMap.FromKey(e.Key));
 
         if (!gesture.IsValid)
         {
-            SetHotkeyStatus("Нужна F-клавиша или буква/цифра с Ctrl, Alt либо Win.");
+            SetHotkeyStatus("Нужен модификатор (Ctrl, Alt, Shift или Win) и клавиша.");
             return;
         }
 
@@ -342,17 +342,6 @@ public sealed partial class GlobalSettingsWindow : Window
         _hotkeys[actionId] = text;
         _capturingHotkey = null;
         BuildHotkeyRows();
-    }
-
-    private static int VirtualKeyFromKey(Key key)
-    {
-        if (key is >= Key.F1 and <= Key.F24)
-            return 0x70 + ((int)key - (int)Key.F1);
-        if (key is >= Key.A and <= Key.Z)
-            return 0x41 + ((int)key - (int)Key.A);
-        if (key is >= Key.D0 and <= Key.D9)
-            return 0x30 + ((int)key - (int)Key.D0);
-        return 0;
     }
 
     private static IBrush GetBrush(string key) =>

@@ -45,7 +45,7 @@
     "global.hotkeys.cancel": "Отмена",
     "global.hotkeys.reset": "Сбросить",
     "global.hotkeys.resetAll": "Сбросить всё",
-    "global.hotkeys.invalid": "Нужна F-клавиша или буква/цифра с Ctrl, Alt либо Win.",
+    "global.hotkeys.invalid": "Нужен модификатор (Ctrl, Alt, Shift или Win) и клавиша.",
     "global.hotkeys.conflict": "Комбинация уже используется: {0}",
     "hotkey.toggleControlBar": "Панель управления",
     "hotkey.toggleFullscreen": "Полный экран текущего окна",

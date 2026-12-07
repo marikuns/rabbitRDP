@@ -1513,7 +1513,7 @@ public sealed partial class MonitorWindow : Window
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         var win = e.KeyModifiers.HasFlag(KeyModifiers.Meta);
-        var vk = VirtualKeyFromKey(e.Key);
+        var vk = HotkeyKeyMap.FromKey(e.Key);
         if (vk != 0 && TryHandleHotkey(vk, ctrl, alt, shift, win, down: true))
         {
             e.Handled = true;
@@ -1547,7 +1547,7 @@ public sealed partial class MonitorWindow : Window
         if (Platform.GlobalKeyboardHook.CapturesAllKeys)
             return;
 
-        var vk = VirtualKeyFromKey(e.Key);
+        var vk = HotkeyKeyMap.FromKey(e.Key);
         if (vk != 0 && TryHandleHotkey(
                 vk,
                 e.KeyModifiers.HasFlag(KeyModifiers.Control),
@@ -1668,18 +1668,6 @@ public sealed partial class MonitorWindow : Window
                 RunLocal("hotkey debug preview", () => _toggleDebug?.Invoke());
                 break;
         }
-    }
-
-    /// <summary>Maps Avalonia key names to the Windows virtual-key codes used by hotkey gestures.</summary>
-    private static int VirtualKeyFromKey(Key key)
-    {
-        if (key is >= Key.F1 and <= Key.F24)
-            return 0x70 + ((int)key - (int)Key.F1);
-        if (key is >= Key.A and <= Key.Z)
-            return 0x41 + ((int)key - (int)Key.A);
-        if (key is >= Key.D0 and <= Key.D9)
-            return 0x30 + ((int)key - (int)Key.D0);
-        return 0;
     }
 
     /// <summary>Forwards an already decoded scan code (used by X11 grabs).</summary>

@@ -158,6 +158,8 @@ In the Avalonia client `Ctrl+F9` (configurable) opens a switcher with all Rabbit
 windows, centered on the screen under the cursor. Selecting a window restores it with its
 previous fullscreen state. In that client the minimize and switcher hotkeys are intercepted
 system-wide on Windows and X11; on Wayland they work only while a monitor window is active.
+Hotkeys accept any supported key (function keys, letters, digits, navigation, NumPad or OEM
+keys), but always require at least one modifier: Ctrl, Alt, Shift or Win.
 
 ## Configuration
 

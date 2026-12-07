@@ -5,7 +5,7 @@ using System.Linq;
 namespace RabbitRDP;
 
 /// <summary>
-/// A keyboard shortcut: zero or more modifier keys plus a virtual-key code.
+/// A keyboard shortcut: at least one modifier key plus a regular key.
 /// Parsing and formatting use the same canonical form as config.json.
 /// </summary>
 public readonly record struct HotkeyGesture(
@@ -14,22 +14,11 @@ public readonly record struct HotkeyGesture(
     /// <summary>True when no key is assigned.</summary>
     public bool IsEmpty => VirtualKey == 0;
 
-    /// <summary>True for Ctrl/Alt/Win; Shift alone does not count.</summary>
-    public bool HasCommandModifier => Ctrl || Alt || Win;
+    /// <summary>At least one modifier is required for every assigned key.</summary>
+    public bool HasModifier => Ctrl || Alt || Shift || Win;
 
-    /// <summary>F1..F24 may be used without modifiers.</summary>
-    public bool IsFunctionKey => VirtualKey is >= 0x70 and <= 0x87;
-
-    /// <summary>Letters and digits require a command modifier to avoid swallowing typing.</summary>
-    public bool IsLetterOrDigit =>
-        VirtualKey is >= 0x41 and <= 0x5A || VirtualKey is >= 0x30 and <= 0x39;
-
-    /// <summary>Only F1..F24, A..Z and 0..9 can be assigned.</summary>
-    public bool IsSupportedKey => IsFunctionKey || IsLetterOrDigit;
-
-    /// <summary>True when the gesture can be assigned to an action.</summary>
-    public bool IsValid =>
-        !IsEmpty && IsSupportedKey && (!IsLetterOrDigit || HasCommandModifier);
+    /// <summary>True when the gesture uses a supported key and has a modifier.</summary>
+    public bool IsValid => !IsEmpty && HasModifier && IsSupportedKeyCode(VirtualKey);
 
     /// <summary>Checks the exact modifier set and key code.</summary>
     public bool Matches(int virtualKey, bool ctrl, bool alt, bool shift, bool win) =>
@@ -49,21 +38,16 @@ public readonly record struct HotkeyGesture(
 
     public override string ToString() => Format();
 
-    /// <summary>Human-readable name for a supported virtual-key code.</summary>
-    public static string KeyName(int virtualKey)
-    {
-        if (virtualKey is >= 0x70 and <= 0x87)
-            return $"F{virtualKey - 0x6F}";
-        if (virtualKey is >= 0x41 and <= 0x5A)
-            return ((char)virtualKey).ToString();
-        if (virtualKey is >= 0x30 and <= 0x39)
-            return ((char)virtualKey).ToString();
-        return $"VK{virtualKey:X2}";
-    }
+    /// <summary>Human-readable name for a virtual-key code.</summary>
+    public static string KeyName(int virtualKey) =>
+        TryGetKeyName(virtualKey, out var name) ? name : $"VK{virtualKey:X2}";
+
+    /// <summary>True for keys that can be assigned to an action.</summary>
+    public static bool IsSupportedKeyCode(int virtualKey) => TryGetKeyName(virtualKey, out _);
 
     /// <summary>
-    /// Parses "Ctrl+Alt+M" style text. Only F1..F24, A..Z and 0..9 are accepted;
-    /// letters/digits need Ctrl, Alt or Win.
+    /// Parses "Ctrl+Alt+M" style text. Any supported key is accepted as long as
+    /// the gesture contains Ctrl, Alt, Shift or Win.
     /// </summary>
     public static bool TryParse(string? text, out HotkeyGesture gesture)
     {
@@ -111,8 +95,7 @@ public readonly record struct HotkeyGesture(
                 continue;
             }
 
-            var key = ParseKey(token);
-            if (key == 0)
+            if (!TryParseKey(token, out var key))
                 return false;
 
             gesture = new HotkeyGesture(ctrl, alt, shift, win, key);
@@ -122,25 +105,148 @@ public readonly record struct HotkeyGesture(
         return false;
     }
 
-    private static int ParseKey(string token)
+    private static bool TryGetKeyName(int virtualKey, out string name)
     {
+        name = virtualKey switch
+        {
+            >= 0x41 and <= 0x5A => ((char)virtualKey).ToString(),
+            >= 0x30 and <= 0x39 => ((char)virtualKey).ToString(),
+            >= 0x70 and <= 0x87 => $"F{virtualKey - 0x6F}",
+            >= 0x60 and <= 0x69 => $"NumPad{virtualKey - 0x60}",
+            0x08 => "Backspace",
+            0x09 => "Tab",
+            0x0D => "Enter",
+            0x1B => "Escape",
+            0x20 => "Space",
+            0x21 => "PageUp",
+            0x22 => "PageDown",
+            0x23 => "End",
+            0x24 => "Home",
+            0x25 => "Left",
+            0x26 => "Up",
+            0x27 => "Right",
+            0x28 => "Down",
+            0x2D => "Insert",
+            0x2E => "Delete",
+            0x6A => "Multiply",
+            0x6B => "Add",
+            0x6C => "Separator",
+            0x6D => "Subtract",
+            0x6E => "Decimal",
+            0x6F => "Divide",
+            0xBA => "Semicolon",
+            0xBB => "Plus",
+            0xBC => "Comma",
+            0xBD => "Minus",
+            0xBE => "Period",
+            0xBF => "Slash",
+            0xC0 => "Grave",
+            0xDB => "BracketLeft",
+            0xDC => "Backslash",
+            0xDD => "BracketRight",
+            0xDE => "Quote",
+            _ => "",
+        };
+        return name.Length > 0;
+    }
+
+    private static bool TryParseKey(string token, out int virtualKey)
+    {
+        virtualKey = 0;
         if (token.Length == 1)
         {
             var c = char.ToUpperInvariant(token[0]);
             if (c is >= 'A' and <= 'Z')
-                return c;
+            {
+                virtualKey = c;
+                return true;
+            }
             if (c is >= '0' and <= '9')
-                return c;
-            return 0;
+            {
+                virtualKey = c;
+                return true;
+            }
+
+            virtualKey = token[0] switch
+            {
+                ';' => 0xBA,
+                '=' => 0xBB,
+                ',' => 0xBC,
+                '-' => 0xBD,
+                '.' => 0xBE,
+                '/' => 0xBF,
+                '`' => 0xC0,
+                '[' => 0xDB,
+                '\\' => 0xDC,
+                ']' => 0xDD,
+                '\'' => 0xDE,
+                _ => 0,
+            };
+            return virtualKey != 0;
         }
 
         if (token.Length is 2 or 3 &&
             (token[0] is 'f' or 'F') &&
-            int.TryParse(token.AsSpan(1), out var number) &&
-            number is >= 1 and <= 24)
-            return 0x6F + number;
+            int.TryParse(token.AsSpan(1), out var function) &&
+            function is >= 1 and <= 24)
+        {
+            virtualKey = 0x6F + function;
+            return true;
+        }
 
-        return 0;
+        var lower = token.ToLowerInvariant();
+        if (lower.StartsWith("numpad", StringComparison.Ordinal) &&
+            int.TryParse(lower.AsSpan(6), out var numPad) &&
+            numPad is >= 0 and <= 9)
+        {
+            virtualKey = 0x60 + numPad;
+            return true;
+        }
+        if (lower.StartsWith("num", StringComparison.Ordinal) &&
+            int.TryParse(lower.AsSpan(3), out var num) &&
+            num is >= 0 and <= 9)
+        {
+            virtualKey = 0x60 + num;
+            return true;
+        }
+
+        virtualKey = lower switch
+        {
+            "backspace" => 0x08,
+            "tab" => 0x09,
+            "enter" or "return" => 0x0D,
+            "escape" or "esc" => 0x1B,
+            "space" => 0x20,
+            "pageup" or "pgup" => 0x21,
+            "pagedown" or "pgdn" => 0x22,
+            "end" => 0x23,
+            "home" => 0x24,
+            "left" => 0x25,
+            "up" => 0x26,
+            "right" => 0x27,
+            "down" => 0x28,
+            "insert" or "ins" => 0x2D,
+            "delete" or "del" => 0x2E,
+            "multiply" => 0x6A,
+            "add" => 0x6B,
+            "separator" => 0x6C,
+            "subtract" => 0x6D,
+            "decimal" => 0x6E,
+            "divide" => 0x6F,
+            "semicolon" => 0xBA,
+            "plus" or "equals" => 0xBB,
+            "comma" => 0xBC,
+            "minus" => 0xBD,
+            "period" => 0xBE,
+            "slash" => 0xBF,
+            "grave" => 0xC0,
+            "bracketleft" => 0xDB,
+            "backslash" => 0xDC,
+            "bracketright" => 0xDD,
+            "quote" => 0xDE,
+            _ => 0,
+        };
+        return virtualKey != 0;
     }
 }
 

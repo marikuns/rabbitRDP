@@ -7,8 +7,11 @@ public sealed class HotkeyTests
     [Theory]
     [InlineData("Ctrl+F10", true, false, false, false, 0x79)]
     [InlineData("Ctrl+Shift+F12", true, false, true, false, 0x7B)]
+    [InlineData("Shift+F9", false, false, true, false, 0x78)]
     [InlineData("Alt+M", false, true, false, false, 0x4D)]
-    [InlineData("F9", false, false, false, false, 0x78)]
+    [InlineData("Ctrl+Home", true, false, false, false, 0x24)]
+    [InlineData("Alt+;", false, true, false, false, 0xBA)]
+    [InlineData("Ctrl+NumPad5", true, false, false, false, 0x65)]
     public void ParsesSupportedGestures(
         string text, bool ctrl, bool alt, bool shift, bool win, int virtualKey)
     {
@@ -20,7 +23,8 @@ public sealed class HotkeyTests
     [InlineData("")]
     [InlineData("Ctrl")]
     [InlineData("M")]
-    [InlineData("Shift+M")]
+    [InlineData("F9")]
+    [InlineData("Ctrl+Shift")]
     [InlineData("Ctrl+Unknown")]
     public void RejectsUnsupportedGestures(string text) =>
         Assert.False(HotkeyGesture.TryParse(text, out _));
