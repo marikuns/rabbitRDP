@@ -54,6 +54,7 @@ public static class Native
         public int BandwidthKbps;
         public int UdpActive;
         public long FramesTotal;
+        public long BytesGraphics;
     }
 
     [StructLayout(LayoutKind.Sequential)]

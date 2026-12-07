@@ -86,8 +86,8 @@ while (DateTime.UtcNow < deadline)
         nextMetrics = DateTime.UtcNow.AddSeconds(1);
         if (Native.srdp_metrics_get(out var metrics) != 0)
             Console.WriteLine($"[metrics] rtt={metrics.RttMs}ms rx={metrics.BytesReceived} " +
-                              $"tx={metrics.BytesSent} frames={metrics.FramesTotal} " +
-                              $"udp={metrics.UdpActive}");
+                              $"gfx={metrics.BytesGraphics} tx={metrics.BytesSent} " +
+                              $"frames={metrics.FramesTotal} udp={metrics.UdpActive}");
     }
 }
 

@@ -11,4 +11,5 @@ public readonly record struct ConnectionMetrics(
     long BytesSent,
     int BandwidthKbps,
     bool UdpActive,
-    long FramesTotal);
+    long FramesTotal,
+    long BytesGraphics);

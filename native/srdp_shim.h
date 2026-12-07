@@ -88,6 +88,7 @@ extern "C"
 		int32_t bandwidth_kbps;  /* server-reported estimate, 0 until known */
 		int32_t udp_active;      /* 1 when a UDP multitransport tunnel is ready */
 		uint64_t frames_total;   /* cumulative frame updates delivered to the client */
+		uint64_t bytes_graphics; /* cumulative RDPGFX codec payload bytes */
 	} srdp_metrics;
 
 	/* monitors: monitor_count * 6 int32: x, y, width, height, isPrimary, origScreen */

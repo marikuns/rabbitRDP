@@ -77,7 +77,8 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
             return default;
 
         return new ConnectionMetrics(m.RttMs, m.RttBaseMs, m.BytesReceived, m.BytesSent,
-                                     m.BandwidthKbps, m.UdpActive != 0, m.FramesTotal);
+                                     m.BandwidthKbps, m.UdpActive != 0, m.FramesTotal,
+                                     m.BytesGraphics);
     }
 
     /// <summary>

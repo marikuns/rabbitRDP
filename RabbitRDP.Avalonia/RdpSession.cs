@@ -82,7 +82,8 @@ internal sealed class RdpSession : IDisposable, IDebugPreviewSource, IFrameTarge
             return default;
 
         return new ConnectionMetrics(m.RttMs, m.RttBaseMs, m.BytesReceived, m.BytesSent,
-                                     m.BandwidthKbps, m.UdpActive != 0, m.FramesTotal);
+                                     m.BandwidthKbps, m.UdpActive != 0, m.FramesTotal,
+                                     m.BytesGraphics);
     }
 
     public int DesktopWidth => _frame.Width;

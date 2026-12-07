@@ -475,6 +475,27 @@ static uint64_t srdp_metrics_stat(const rdpContext* context, size_t index)
 	return freerdp_client_stats_value_for_index(context, index);
 }
 
+/* Sum every RDPGFX codec payload counter (`*_BYTES`). Unlike the transport
+ * counters these also grow when graphics arrive over the UDP tunnel. */
+static uint64_t srdp_metrics_graphics_bytes(const rdpContext* context)
+{
+	uint64_t total = 0;
+	const size_t count = freerdp_client_stats_max_index();
+
+	for (size_t index = 0; index < count; index++)
+	{
+		const char* name = freerdp_client_stats_name_for_index(index);
+		if (!name)
+			continue;
+		const size_t length = strlen(name);
+		if (length < 6 || strcmp(name + length - 6, "_BYTES") != 0)
+			continue;
+		total += freerdp_client_stats_value_for_index(context, index);
+	}
+
+	return total;
+}
+
 static void srdp_metrics_sample(rdpContext* context)
 {
 	srdp_metrics metrics;
@@ -492,6 +513,7 @@ static void srdp_metrics_sample(rdpContext* context)
 	if (metrics.rtt_ms <= 0)
 		metrics.rtt_ms = metrics.rtt_base_ms;
 	metrics.frames_total = (uint64_t)srdp_atomic_load(&g_frame_total);
+	metrics.bytes_graphics = srdp_metrics_graphics_bytes(context);
 	metrics.udp_active =
 	    (freerdp_multitransport_get_tunnel_state(context, TUNNELTYPE_UDPFECR) ==
 	         FREERDP_MULTITRANSPORT_TUNNEL_READY ||
@@ -499,6 +521,11 @@ static void srdp_metrics_sample(rdpContext* context)
 	         FREERDP_MULTITRANSPORT_TUNNEL_READY)
 	        ? 1
 	        : 0;
+
+	srdp_log(1, "metrics: rx=%llu gfx=%llu frames=%llu udp=%d",
+	         (unsigned long long)metrics.bytes_received,
+	         (unsigned long long)metrics.bytes_graphics,
+	         (unsigned long long)metrics.frames_total, (int)metrics.udp_active);
 
 	EnterCriticalSection(&g_metrics_lock);
 	g_metrics = metrics;
