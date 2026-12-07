@@ -259,6 +259,9 @@ public sealed partial class MonitorWindow : Window
     /// <summary>Index of this window in the session's monitor list.</summary>
     public int Index => _index;
 
+    /// <summary>Title shown in the window switcher.</summary>
+    public string DisplayTitle => $"{_profileName} — монитор {_index + 1}";
+
     /// <summary>
     /// Points this window at another remote monitor slice without recreating it.
     /// Used by the live topology path after the server adopted a new layout.
@@ -1011,6 +1014,30 @@ public sealed partial class MonitorWindow : Window
 
     public bool IsFullscreen => _fullscreen;
 
+    /// <summary>Restores this window after the switcher selected it, preserving fullscreen.</summary>
+    public void RestoreFromMinimize()
+    {
+        if (!IsVisible)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+
+        if (_fullscreen && WindowState != WindowState.FullScreen)
+        {
+            _syncingFullscreenState = true;
+            try
+            {
+                WindowState = WindowState.FullScreen;
+            }
+            finally
+            {
+                _syncingFullscreenState = false;
+            }
+        }
+
+        Activate();
+    }
+
     /// <summary>Raised when the window is moved/resized/fullscreened (for layout persistence).</summary>
     public event Action? LayoutChanged;
 
@@ -1592,6 +1619,9 @@ public sealed partial class MonitorWindow : Window
     /// <summary>Matches a key event against the current hotkey map and runs the action.</summary>
     private bool TryHandleHotkey(int vk, bool ctrl, bool alt, bool shift, bool win, bool down)
     {
+        if (Controller?.HandleGlobalHotkey((uint)vk, ctrl, alt, shift, win, down) == true)
+            return true;
+
         var map = Controller?.Hotkeys;
         if (map is null)
             return false;

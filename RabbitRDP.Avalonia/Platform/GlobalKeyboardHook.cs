@@ -26,6 +26,23 @@ internal static class GlobalKeyboardHook
     public static bool ShiftDown => WindowsPart.ShiftDown;
     public static bool WinDown => WindowsPart.WinDown;
 
+    /// <summary>
+    /// System-wide handler for the hold-sensitive minimize hotkey. Called before
+    /// the active-window filter; returning true swallows the key.
+    /// </summary>
+    public static Func<uint, bool, bool, bool, bool, bool, bool>? GlobalHotkeyHandler;
+
+    private static IReadOnlyList<HotkeyGesture> _globalHotkeys = Array.Empty<HotkeyGesture>();
+    private static bool _suspended;
+
+    /// <summary>Temporarily lets hotkey capture in settings see the combination.</summary>
+    public static void SetGlobalHotkeySuspended(bool suspended)
+    {
+        _suspended = suspended;
+        if (_installed && OperatingSystem.IsLinux() && IsX11Session())
+            X11Part.SetGlobalHotkeys(suspended ? Array.Empty<HotkeyGesture>() : _globalHotkeys);
+    }
+
     public static void Install()
     {
         if (_installed)
@@ -39,6 +56,8 @@ internal static class GlobalKeyboardHook
         else if (OperatingSystem.IsLinux() && IsX11Session())
         {
             _installed = X11Part.Install();
+            if (_installed)
+                X11Part.SetGlobalHotkeys(_globalHotkeys);
         }
 
         Log.WriteRaw("INFO",
@@ -66,6 +85,14 @@ internal static class GlobalKeyboardHook
             WindowsPart.Uninstall();
         else if (OperatingSystem.IsLinux())
             X11Part.Uninstall();
+    }
+
+    /// <summary>Keeps the minimize and switcher hotkeys grabbed system-wide on X11.</summary>
+    public static void SetGlobalHotkeys(IReadOnlyList<HotkeyGesture> gestures)
+    {
+        _globalHotkeys = gestures;
+        if (_installed && OperatingSystem.IsLinux() && IsX11Session())
+            X11Part.SetGlobalHotkeys(gestures);
     }
 
     private static string BackendName() =>
@@ -173,6 +200,10 @@ internal static class GlobalKeyboardHook
 
             UpdateModifiers(info.VkCode, down);
 
+            if (!_suspended && GlobalHotkeyHandler?.Invoke(
+                    info.VkCode, ControlDown, AltDown, ShiftDown, WinDown, down) == true)
+                return 1;
+
             var target = MonitorWindow.ActiveWindow;
             if (target is null || !target.IsActive)
                 return CallNextHookEx(_hook, nCode, wParam, lParam);
@@ -213,6 +244,9 @@ internal static class GlobalKeyboardHook
         private const uint Mod1Mask = 1 << 3;
         private const uint LockMask = 1 << 1;
         private const uint Mod2Mask = 1 << 4;
+        private const uint ControlMask = 1 << 2;
+        private const uint ShiftMask = 1 << 0;
+        private const uint Mod4Mask = 1 << 6;
         private const int GrabModeAsync = 1;
         private const uint XkSuperL = 0xFFEB;
         private const uint XkSuperR = 0xFFEC;
@@ -225,6 +259,8 @@ internal static class GlobalKeyboardHook
         private static bool _grabbing;
         private static readonly object GrabLock = new();
         private static readonly List<(int Keycode, uint Modifiers)> Grabs = new();
+        private static readonly List<(int Keycode, uint Modifiers)> GlobalGrabs = new();
+        private static readonly Dictionary<int, int> GlobalKeycodes = new();
 
         public static bool Install()
         {
@@ -285,8 +321,64 @@ internal static class GlobalKeyboardHook
             }
         }
 
+        /// <summary>Grabs the configured hotkeys permanently, independently of window focus.</summary>
+        public static void SetGlobalHotkeys(IReadOnlyList<HotkeyGesture> gestures)
+        {
+            lock (GrabLock)
+            {
+                if (_display == nint.Zero)
+                    return;
+
+                foreach (var (existingKeycode, existingModifiers) in GlobalGrabs)
+                    XUngrabKey(_display, existingKeycode, existingModifiers, _root);
+                GlobalGrabs.Clear();
+                GlobalKeycodes.Clear();
+
+                foreach (var gesture in gestures)
+                {
+                    if (!gesture.IsValid)
+                        continue;
+
+                    var keysym = ToKeysym(gesture.VirtualKey);
+                    if (keysym == 0)
+                        continue;
+
+                    var keycode = XKeysymToKeycode(_display, keysym);
+                    if (keycode == 0)
+                        continue;
+
+                    var required = 0u;
+                    if (gesture.Ctrl) required |= ControlMask;
+                    if (gesture.Shift) required |= ShiftMask;
+                    if (gesture.Alt) required |= Mod1Mask;
+                    if (gesture.Win) required |= Mod4Mask;
+
+                    GlobalKeycodes[keycode] = gesture.VirtualKey;
+                    foreach (var modifiers in Variants(required))
+                    {
+                        XGrabKey(_display, keycode, modifiers, _root, false, GrabModeAsync, GrabModeAsync);
+                        GlobalGrabs.Add((keycode, modifiers));
+                    }
+                }
+
+                XSync(_display, false);
+            }
+        }
+
+        private static uint ToKeysym(int virtualKey)
+        {
+            if (virtualKey is >= 0x70 and <= 0x87)
+                return (uint)(0xFFBE + virtualKey - 0x70);
+            if (virtualKey is >= 0x41 and <= 0x5A)
+                return (uint)(virtualKey + 0x20);
+            if (virtualKey is >= 0x30 and <= 0x39)
+                return (uint)virtualKey;
+            return 0;
+        }
+
         public static void Uninstall()
         {
+            SetGlobalHotkeys(Array.Empty<HotkeyGesture>());
             SetGrabs(false);
             _running = false;
             if (_display != nint.Zero)
@@ -353,6 +445,9 @@ internal static class GlobalKeyboardHook
                         var modifiers = key.state & (Mod1Mask | LockMask | Mod2Mask);
                         var down = ev.type == KeyPress;
 
+                        if (TryForwardGlobalHotkey(in key, down))
+                            continue;
+
                         if (key.keycode == XKeysymToKeycode(_display, XkSuperL))
                             Forward(0x5B, true, down);
                         else if (key.keycode == XKeysymToKeycode(_display, XkSuperR))
@@ -369,6 +464,20 @@ internal static class GlobalKeyboardHook
                     break;
                 }
             }
+        }
+
+        private static bool TryForwardGlobalHotkey(in XKeyEvent key, bool down)
+        {
+            var handler = GlobalHotkeyHandler;
+            if (_suspended || handler is null ||
+                !GlobalKeycodes.TryGetValue((int)key.keycode, out var virtualKey))
+                return false;
+
+            var ctrl = (key.state & ControlMask) != 0;
+            var alt = (key.state & Mod1Mask) != 0;
+            var shift = (key.state & ShiftMask) != 0;
+            var win = (key.state & Mod4Mask) != 0;
+            return handler((uint)virtualKey, ctrl, alt, shift, win, down);
         }
 
         private static void Forward(ushort scan, bool extended, bool down)

@@ -103,6 +103,39 @@ internal static class WindowPlacementService
         return false;
     }
 
+    /// <summary>Reads the current system cursor position in device pixels.</summary>
+    public static bool TryGetCursorPosition(out PixelPoint position)
+    {
+        position = default;
+        switch (BackendKind())
+        {
+            case Backend.Win32:
+                if (GetCursorPos(out var point))
+                {
+                    position = new PixelPoint(point.X, point.Y);
+                    return true;
+                }
+                return false;
+
+            case Backend.X11:
+                var display = X11Display;
+                if (display == nint.Zero)
+                    return false;
+                var root = XDefaultRootWindow(display);
+                if (root == nint.Zero)
+                    return false;
+                if (XQueryPointer(display, root, out _, out _, out var x, out var y,
+                                  out _, out _, out _) != 0)
+                {
+                    position = new PixelPoint(x, y);
+                    return true;
+                }
+                return false;
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Marks a service window as a tool window: no taskbar/Alt+Tab entry and,
     /// when requested, no focus stealing.
@@ -179,9 +212,18 @@ internal static class WindowPlacementService
         public int Left, Top, Right, Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X, Y;
+    }
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter,
                                             int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(nint hWnd, out NativeRect rect);
@@ -288,6 +330,15 @@ internal static class WindowPlacementService
 
     [DllImport("libX11.so.6", EntryPoint = "XOpenDisplay")]
     private static extern nint XOpenDisplay(nint display);
+
+    [DllImport("libX11.so.6", EntryPoint = "XDefaultRootWindow")]
+    private static extern nint XDefaultRootWindow(nint display);
+
+    [DllImport("libX11.so.6", EntryPoint = "XQueryPointer")]
+    private static extern int XQueryPointer(nint display, nint window,
+                                            out nint rootReturn, out nint childReturn,
+                                            out int rootX, out int rootY,
+                                            out int winX, out int winY, out uint mask);
 
     [DllImport("libX11.so.6", EntryPoint = "XMoveResizeWindow")]
     private static extern int XMoveResizeWindow(nint display, nint window,

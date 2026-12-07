@@ -1,0 +1,32 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="RabbitRDP.Avalonia.WindowSwitcherWindow"
+        Icon="avares://RabbitRDP.Avalonia/Assets/favicon.png"
+        Title="Окна RabbitRDP"
+        Width="420"
+        SizeToContent="Height"
+        MaxHeight="560"
+        Opacity="0"
+        CanResize="False"
+        SystemDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        WindowStartupLocation="Manual"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="True">
+  <Border Classes="windowFrame">
+    <StackPanel Margin="16,14,16,16">
+      <TextBlock Text="Окна RabbitRDP"
+                 Foreground="{StaticResource Text}" FontSize="14"
+                 FontWeight="SemiBold" />
+      <TextBlock Text="Щёлкните окно, чтобы перейти. Esc или клик вне панели — закрыть."
+                 Foreground="{StaticResource Muted}" FontSize="11.5"
+                 TextWrapping="Wrap" Margin="0,3,0,0" />
+      <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto"
+                    Margin="0,10,0,0">
+        <StackPanel x:Name="WindowList" />
+      </ScrollViewer>
+    </StackPanel>
+  </Border>
+</Window>

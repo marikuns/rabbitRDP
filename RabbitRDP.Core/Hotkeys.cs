@@ -153,15 +153,31 @@ public static class HotkeyCatalog
     public const string ToggleControlBar = "toggleControlBar";
     public const string ToggleFullscreen = "toggleFullscreen";
     public const string MinimizeWindow = "minimizeWindow";
+    public const string ShowWindowSwitcher = "showWindowSwitcher";
     public const string ToggleDebugPreview = "toggleDebugPreview";
 
-    public static IReadOnlyList<HotkeyActionDefinition> All { get; } =
+    private static readonly HotkeyActionDefinition[] BaseActions =
     [
         new(ToggleControlBar, "hotkey.toggleControlBar", "Ctrl+F10"),
         new(ToggleFullscreen, "hotkey.toggleFullscreen", "Ctrl+F11"),
         new(MinimizeWindow, "hotkey.minimizeWindow", "Ctrl+F12"),
         new(ToggleDebugPreview, "hotkey.toggleDebugPreview", "Ctrl+Shift+F12"),
     ];
+
+    private static readonly HotkeyActionDefinition[] AvaloniaActions =
+    [
+        .. BaseActions,
+        new(ShowWindowSwitcher, "hotkey.showWindowSwitcher", "Ctrl+F9"),
+    ];
+
+    /// <summary>
+    /// The Avalonia client exposes the window-switcher hotkey; the WPF client
+    /// keeps the original catalog until the switcher is implemented there.
+    /// </summary>
+    public static bool IncludeWindowSwitcher { get; set; }
+
+    public static IReadOnlyList<HotkeyActionDefinition> All =>
+        IncludeWindowSwitcher ? AvaloniaActions : BaseActions;
 
     public static HotkeyActionDefinition? Find(string? id)
     {

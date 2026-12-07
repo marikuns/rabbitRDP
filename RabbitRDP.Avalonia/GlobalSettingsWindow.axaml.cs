@@ -40,6 +40,7 @@ public sealed partial class GlobalSettingsWindow : Window
         BuildButtonRows();
         BuildHotkeyRows();
         SelectTab(GeneralTabButton);
+        Closed += (_, _) => Platform.GlobalKeyboardHook.SetGlobalHotkeySuspended(false);
     }
 
     public static async Task ShowDialogAsync(AppController controller, Window? owner)
@@ -187,6 +188,7 @@ public sealed partial class GlobalSettingsWindow : Window
 
     private void BuildHotkeyRows()
     {
+        Platform.GlobalKeyboardHook.SetGlobalHotkeySuspended(_capturingHotkey is not null);
         HotkeysList.Children.Clear();
         SetHotkeyStatus("");
 
@@ -262,6 +264,7 @@ public sealed partial class GlobalSettingsWindow : Window
         HotkeyCatalog.ToggleControlBar => "Панель управления",
         HotkeyCatalog.ToggleFullscreen => "Полный экран текущего окна",
         HotkeyCatalog.MinimizeWindow => "Свернуть текущее окно",
+        HotkeyCatalog.ShowWindowSwitcher => "Переключатель окон",
         HotkeyCatalog.ToggleDebugPreview => "Окно отладки",
         _ => actionId,
     };

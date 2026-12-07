@@ -35,6 +35,11 @@ public sealed class AppController
     private List<MonitorWindow> _windows = new();
     private DebugPreviewWindow? _debugWindow;
     private CertificateWindow? _certificateWindow;
+    private WindowSwitcherWindow? _switcherWindow;
+
+    private readonly object _globalHotkeyLock = new();
+    private int _activeGlobalHotkeyVk;
+    private string? _activeGlobalHotkeyAction;
 
     public IReadOnlyList<MonitorWindow> Windows => _windows;
 
@@ -66,12 +71,15 @@ public sealed class AppController
 
     public AppController(string configPath)
     {
+        HotkeyCatalog.IncludeWindowSwitcher = true;
         _configPath = configPath;
         var (root, selected, monitors) = ConfigLoader.Load(configPath);
         Root = root;
         Config = selected ?? new ConnectionProfile();
         Monitors = monitors;
         Hotkeys = HotkeyMap.FromConfig(root);
+        Platform.GlobalKeyboardHook.GlobalHotkeyHandler = HandleGlobalHotkey;
+        ApplyGlobalHotkey();
 
         // debounce: moving/resizing windows writes config.json at most ~1/s
         _layoutSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
@@ -119,6 +127,7 @@ public sealed class AppController
         {
             ConfigLoader.Save(_configPath, Root);
             Hotkeys = HotkeyMap.FromConfig(Root);
+            ApplyGlobalHotkey();
             Log.WriteRaw("INFO", $"config saved: {_configPath}");
         }
         catch (Exception ex)
@@ -841,6 +850,92 @@ public sealed class AppController
         if (_debugWindow.IsVisible)
             _debugWindow.Activate();
         Log.WriteRaw("DEBUG", $"debug preview visible={_debugWindow.IsVisible}");
+    }
+
+    /// <summary>Handles the system-wide minimize and window-switcher hotkeys.</summary>
+    internal bool HandleGlobalHotkey(uint vk, bool ctrl, bool alt, bool shift, bool win, bool down)
+    {
+        if (down)
+        {
+            if (_windows.Count == 0)
+                return false;
+
+            string? action;
+            lock (_globalHotkeyLock)
+            {
+                if (_activeGlobalHotkeyVk == (int)vk)
+                    return _activeGlobalHotkeyAction is not null;
+
+                action = Hotkeys.Match((int)vk, ctrl, alt, shift, win);
+                if (action is not (HotkeyCatalog.MinimizeWindow or HotkeyCatalog.ShowWindowSwitcher))
+                    return false;
+
+                _activeGlobalHotkeyVk = (int)vk;
+                _activeGlobalHotkeyAction = action;
+            }
+
+            if (action == HotkeyCatalog.MinimizeWindow)
+            {
+                var target = MonitorWindow.ActiveWindow;
+                if (target is { IsVisible: true })
+                    Dispatcher.UIThread.Post(target.MinimizeWindow, DispatcherPriority.Input);
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(ToggleWindowSwitcher, DispatcherPriority.Input);
+            }
+
+            return true;
+        }
+
+        lock (_globalHotkeyLock)
+        {
+            if (_activeGlobalHotkeyVk != (int)vk)
+                return false;
+            _activeGlobalHotkeyVk = 0;
+            _activeGlobalHotkeyAction = null;
+            return true;
+        }
+    }
+
+    private void ApplyGlobalHotkey()
+    {
+        var gestures = new List<HotkeyGesture>(2);
+        if (Hotkeys.Gestures.TryGetValue(HotkeyCatalog.MinimizeWindow, out var minimize))
+            gestures.Add(minimize);
+        if (Hotkeys.Gestures.TryGetValue(HotkeyCatalog.ShowWindowSwitcher, out var switcher))
+            gestures.Add(switcher);
+
+        Platform.GlobalKeyboardHook.SetGlobalHotkeys(gestures);
+    }
+
+    private void ToggleWindowSwitcher()
+    {
+        if (_switcherWindow is { IsVisible: true })
+        {
+            _switcherWindow.Close();
+            return;
+        }
+
+        var windows = _windows.Where(w => w.IsVisible).ToList();
+        if (windows.Count == 0)
+            return;
+
+        var switcher = new WindowSwitcherWindow(windows, ActivateMonitorWindow);
+        _switcherWindow = switcher;
+        switcher.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_switcherWindow, switcher))
+                _switcherWindow = null;
+        };
+        switcher.Show();
+        switcher.Activate();
+    }
+
+    private void ActivateMonitorWindow(MonitorWindow window)
+    {
+        _switcherWindow?.Close();
+        window.RestoreFromMinimize();
     }
 
     /// <summary>Applies the global control-bar button order/visibility to all windows.</summary>

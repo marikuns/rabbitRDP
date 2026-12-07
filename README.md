@@ -140,6 +140,7 @@ will follow after the feature-parity pass.
 | Fullscreen one window | `F11`, `Ctrl+F11` or ⛶ in the title bar |
 | Fullscreen all windows | Control bar → ⛶ |
 | Minimize the current window | `Ctrl+F12` |
+| Window switcher (Avalonia) | `Ctrl+F9` |
 | Debug window (frame preview) | `Ctrl+Shift+F12` |
 | Desktop snapshot (into the preview) | `F9` → `logs\frame-*.png` |
 | `Ctrl+Alt+Del` into the session | `Ctrl+Alt+End` |
@@ -151,6 +152,12 @@ will follow after the feature-parity pass.
 
 The panel, fullscreen, minimize and debug-preview hotkeys can be changed in
 Global settings → Hotkeys; they work while a monitor window is active.
+
+Holding the minimize hotkey no longer opens a panel: short press minimizes the active window.
+In the Avalonia client `Ctrl+F9` (configurable) opens a switcher with all RabbitRDP monitor
+windows, centered on the screen under the cursor. Selecting a window restores it with its
+previous fullscreen state. In that client the minimize and switcher hotkeys are intercepted
+system-wide on Windows and X11; on Wayland they work only while a monitor window is active.
 
 ## Configuration
 
