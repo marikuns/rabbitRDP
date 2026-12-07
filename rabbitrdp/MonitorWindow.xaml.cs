@@ -1196,6 +1196,12 @@ internal sealed partial class MonitorWindow : Window
         if (vk is 0x5B or 0x5C or 0x5D or 0xA3 or 0xA5)
             extended = true;
 
+        // Right Shift is scan 0x36 without the E0 prefix. The low-level hook
+        // reports it as extended, which the server decodes as numpad divide,
+        // so right shift would stop working. Force it back to non-extended.
+        if (vk == 0xA1 || scan == 0x36)
+            extended = false;
+
         var key = (int)(scan & 0xFF) | (extended ? 0x100 : 0);
         var repeat = false;
         if (down)
