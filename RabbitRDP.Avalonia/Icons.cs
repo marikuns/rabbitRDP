@@ -21,6 +21,8 @@ public static class Icons
     public const Symbol Fullscreen = Symbol.FullScreenMaximize;
     public const Symbol Pin = Symbol.Pin;
     public const Symbol Unpin = Symbol.PinOff;
+    public const Symbol PanelKeep = Symbol.Eye;
+    public const Symbol PanelUnkeep = Symbol.EyeOff;
     public const Symbol Fit = Symbol.ArrowFit;
     public const Symbol SizeToWindow = Symbol.ArrowMinimize;
     public const Symbol ConnectionInfo = Symbol.DataUsage;

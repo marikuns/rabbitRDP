@@ -46,6 +46,10 @@
                 ToolTip.Tip="Закрепить поверх всех окон">
           <icons:SymbolIcon Symbol="{x:Static local:Icons.Pin}" />
         </Button>
+        <Button x:Name="PanelAlwaysVisibleButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="Держать панель раскрытой (без автоскрытия)">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.PanelKeep}" />
+        </Button>
         <Button x:Name="FitButton" Theme="{StaticResource IconButton}"
                 ToolTip.Tip="Переключить вписывание: contain / stretch">
           <icons:SymbolIcon Symbol="{x:Static local:Icons.Fit}" />

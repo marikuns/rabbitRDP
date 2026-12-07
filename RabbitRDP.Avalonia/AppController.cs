@@ -509,7 +509,8 @@ public sealed class AppController
                                        ToggleDebug, ToggleControlBar, stretch, RevealControlBar,
                                        ReconnectCurrent, TryMapScreenToDesktop,
                                        ConfigLoader.ParsePanelSide(savedLayout?.PanelSide),
-                                       savedLayout?.PanelOffset ?? 0.5);
+                                       savedLayout?.PanelOffset ?? 0.5,
+                                       savedLayout?.PanelAlwaysVisible ?? false);
         window.SetOverlay(cfg.BorderOverlay, borderColor, cfg.BorderThickness, cfg.WatermarkText);
         window.SetRemoteCursor(cfg.RemoteCursor);
         window.SetRendering(quality.MaxFps, quality.ScalingQuality);
@@ -762,6 +763,7 @@ public sealed class AppController
                         AlwaysOnTop = w.IsAlwaysOnTop,
                         PanelSide = ConfigLoader.ToConfigValue(w.PanelSide),
                         PanelOffset = w.PanelOffset,
+                        PanelAlwaysVisible = w.IsPanelAlwaysVisible,
                     };
                 }
             }

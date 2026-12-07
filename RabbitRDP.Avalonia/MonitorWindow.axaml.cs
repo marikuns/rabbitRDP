@@ -108,7 +108,8 @@ public sealed partial class MonitorWindow : Window
                          bool stretch = false, Action<MonitorWindow>? revealControlBar = null,
                          Action? reconnect = null,
                          ScreenToDesktopMapper? mapScreenToDesktop = null,
-                         ControlBarSide panelSide = ControlBarSide.Top, double panelOffset = 0.5)
+                         ControlBarSide panelSide = ControlBarSide.Top, double panelOffset = 0.5,
+                         bool panelAlwaysVisible = false)
     {
         InitializeComponent();
 
@@ -124,6 +125,7 @@ public sealed partial class MonitorWindow : Window
         _stretch = stretch;
         PanelSide = ConfigLoader.ParsePanelSide(ConfigLoader.ToConfigValue(panelSide));
         PanelOffset = ConfigLoader.NormalizePanelOffset(panelOffset);
+        IsPanelAlwaysVisible = panelAlwaysVisible;
         ControlBar.Attach(this);
 
         // persist window geometry after a move/resize (debounced by the controller)
@@ -270,6 +272,23 @@ public sealed partial class MonitorWindow : Window
 
     /// <summary>Current control-bar position along the docked side, 0..1.</summary>
     public double PanelOffset { get; private set; }
+
+    /// <summary>True while this window's control bar is pinned expanded.</summary>
+    public bool IsPanelAlwaysVisible { get; private set; }
+
+    /// <summary>Pins the control bar expanded or restores auto-hide (persisted with the window).</summary>
+    public void SetPanelAlwaysVisible(bool value)
+    {
+        if (IsPanelAlwaysVisible == value)
+            return;
+        IsPanelAlwaysVisible = value;
+        ControlBar.SetAlwaysVisible(value);
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: control bar always-visible={value}");
+        LayoutChanged?.Invoke();
+    }
+
+    public void TogglePanelAlwaysVisible() => SetPanelAlwaysVisible(!IsPanelAlwaysVisible);
 
     /// <summary>Stores a new control-bar placement and schedules a config save.</summary>
     public void SetPanelPlacement(ControlBarSide side, double offset)

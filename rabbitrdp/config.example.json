@@ -8,6 +8,7 @@
     { "id": "fullscreen", "visible": true },
     { "id": "minimize", "visible": true },
     { "id": "alwaysOnTop", "visible": true },
+    { "id": "panelAlwaysVisible", "visible": true },
     { "id": "fit", "visible": true },
     { "id": "sizeToWindow", "visible": true },
     { "id": "reconnect", "visible": true },

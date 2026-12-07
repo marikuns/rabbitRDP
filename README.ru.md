@@ -205,6 +205,7 @@ Avalonia-клиент пока поставляется с русским инт
   { "id": "fullscreen", "visible": true },
   { "id": "minimize", "visible": true },
   { "id": "alwaysOnTop", "visible": true },
+  { "id": "panelAlwaysVisible", "visible": true },
   { "id": "fit", "visible": true },
   { "id": "sizeToWindow", "visible": true },
   { "id": "reconnect", "visible": true },
@@ -213,7 +214,9 @@ Avalonia-клиент пока поставляется с русским инт
 ```
 
 `minimize` и `disconnect` всегда видимы — для них настраивается только порядок;
-отсутствующие известные `id` добавляются автоматически.
+отсутствующие известные `id` добавляются автоматически. `panelAlwaysVisible` включает
+для отдельного монитора режим «панель всегда видима»: панель не скрывается автоматически.
+Состояние хранится в `windowLayouts[].panelAlwaysVisible`.
 
 Старый «плоский» конфиг (поля на верхнем уровне) автоматически превращается в один
 профиль с именем `user@host` — ничего не теряется.

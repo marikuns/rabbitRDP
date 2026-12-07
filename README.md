@@ -200,6 +200,7 @@ Russian on Russian systems, English everywhere else.
   { "id": "fullscreen", "visible": true },
   { "id": "minimize", "visible": true },
   { "id": "alwaysOnTop", "visible": true },
+  { "id": "panelAlwaysVisible", "visible": true },
   { "id": "fit", "visible": true },
   { "id": "sizeToWindow", "visible": true },
   { "id": "reconnect", "visible": true },
@@ -208,7 +209,9 @@ Russian on Russian systems, English everywhere else.
 ```
 
 `minimize` and `disconnect` are always visible — only their order is configurable;
-missing known `id`s are appended automatically.
+missing known `id`s are appended automatically. `panelAlwaysVisible` toggles a per-monitor
+mode that keeps the control bar expanded instead of auto-hiding; the state is stored in
+`windowLayouts[].panelAlwaysVisible`.
 
 The old "flat" config (fields at the top level) is automatically converted into a single
 profile named `user@host` — nothing is lost.

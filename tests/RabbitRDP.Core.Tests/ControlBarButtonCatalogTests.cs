@@ -17,6 +17,18 @@ public sealed class ControlBarButtonCatalogTests
     }
 
     [Fact]
+    public void NormalizeAddsPanelAlwaysVisibleToOldSettings()
+    {
+        var settings = ControlBarButtonCatalog.Normalize(
+        [
+            new ControlBarButtonState(ControlBarButtonCatalog.Connections),
+        ]);
+
+        var toggle = settings.Single(s => s.Id == ControlBarButtonCatalog.PanelAlwaysVisible);
+        Assert.True(toggle.Visible);
+    }
+
+    [Fact]
     public void ConnectionInfoCanBeHidden()
     {
         var settings = ControlBarButtonCatalog.Normalize(

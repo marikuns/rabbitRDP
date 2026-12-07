@@ -519,7 +519,8 @@ internal sealed class WpfAppController
                                        ToggleDebug, ToggleControlBar, stretch, RevealControlBar,
                                        ReconnectCurrent, TryMapScreenToDesktop,
                                        ConfigLoader.ParsePanelSide(savedLayout?.PanelSide),
-                                       savedLayout?.PanelOffset ?? 0.5);
+                                       savedLayout?.PanelOffset ?? 0.5,
+                                       savedLayout?.PanelAlwaysVisible ?? false);
         window.SetOverlay(cfg.BorderOverlay, borderColor, cfg.BorderThickness, cfg.WatermarkText);
         window.SetRemoteCursor(cfg.RemoteCursor);
         window.SetRendering(quality.MaxFps, quality.ScalingQuality);
@@ -810,6 +811,7 @@ internal sealed class WpfAppController
                         AlwaysOnTop = w.IsAlwaysOnTop,
                         PanelSide = ConfigLoader.ToConfigValue(w.PanelSide),
                         PanelOffset = w.PanelOffset,
+                        PanelAlwaysVisible = w.IsPanelAlwaysVisible,
                     };
                 }
             }

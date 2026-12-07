@@ -35,6 +35,7 @@ public static class ControlBarButtonCatalog
     public const string Fullscreen = "fullscreen";
     public const string Minimize = "minimize";
     public const string AlwaysOnTop = "alwaysOnTop";
+    public const string PanelAlwaysVisible = "panelAlwaysVisible";
     public const string Fit = "fit";
     public const string SizeToWindow = "sizeToWindow";
     public const string ConnectionInfo = "connectionInfo";
@@ -49,6 +50,7 @@ public static class ControlBarButtonCatalog
         new(Fullscreen, "controlbar.button.fullscreen"),
         new(Minimize, "controlbar.button.minimize", AlwaysVisible: true),
         new(AlwaysOnTop, "controlbar.button.alwaysOnTop"),
+        new(PanelAlwaysVisible, "controlbar.button.panelAlwaysVisible"),
         new(Fit, "controlbar.button.fit"),
         new(SizeToWindow, "controlbar.button.sizeToWindow"),
         new(ConnectionInfo, "controlbar.button.connectionInfo"),

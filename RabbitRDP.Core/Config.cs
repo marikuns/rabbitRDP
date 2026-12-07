@@ -45,6 +45,8 @@ public sealed class WindowLayoutState
     public string PanelSide { get; set; } = "top";
     /// <summary>Control bar position along the docked side, 0..1 (default: centered).</summary>
     public double PanelOffset { get; set; } = 0.5;
+    /// <summary>Control bar stays expanded instead of auto-hiding (default: false).</summary>
+    public bool PanelAlwaysVisible { get; set; }
 }
 
 /// <summary>One saved machine: identity + all session settings.</summary>

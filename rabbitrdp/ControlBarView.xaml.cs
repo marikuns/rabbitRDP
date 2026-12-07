@@ -30,6 +30,7 @@ internal sealed partial class ControlBarView : UserControl
     private double _panelW = 100, _panelH = 40;
     private bool _initialized;
     private bool _shown;
+    private bool _alwaysVisible;
     private bool _hostMinimized;
     private bool _dragging;
 
@@ -67,6 +68,7 @@ internal sealed partial class ControlBarView : UserControl
             _host?.ToggleAlwaysOnTop();
             UpdatePinState();
         };
+        PanelAlwaysVisibleButton.Click += (_, _) => _host?.TogglePanelAlwaysVisible();
         FitButton.Click += (_, _) => _host?.ToggleFit();
         SizeToWindowButton.Click += (_, _) =>
         {
@@ -85,11 +87,11 @@ internal sealed partial class ControlBarView : UserControl
         _autoHide.Tick += (_, _) =>
         {
             _autoHide.Stop();
-            if (!_shown)
+            if (!_shown || _alwaysVisible)
                 return;
             if (Panel.IsMouseOver || Tail.IsMouseOver)
             {
-                _autoHide.Start();
+                StartAutoHide();
                 return;
             }
             Retract();
@@ -99,7 +101,7 @@ internal sealed partial class ControlBarView : UserControl
         Panel.MouseLeave += (_, _) =>
         {
             if (_shown && !_dragging)
-                _autoHide.Start();
+                StartAutoHide();
         };
         Tail.MouseEnter += (_, _) =>
         {
@@ -110,7 +112,7 @@ internal sealed partial class ControlBarView : UserControl
         Tail.MouseLeave += (_, _) =>
         {
             if (_shown && !_dragging)
-                _autoHide.Start();
+                StartAutoHide();
         };
 
         Loaded += (_, _) => Initialize();
@@ -133,6 +135,7 @@ internal sealed partial class ControlBarView : UserControl
         _host = host;
         _side = host.PanelSide;
         _offset = host.PanelOffset;
+        _alwaysVisible = host.IsPanelAlwaysVisible;
         host.SizeChanged += (_, _) => OnHostSizeChanged();
         host.StateChanged += (_, _) => OnHostStateChanged();
         host.Loaded += (_, _) => Initialize();
@@ -162,8 +165,34 @@ internal sealed partial class ControlBarView : UserControl
         AnimateShift(0, 0, () =>
         {
             if (_shown)
-                _autoHide.Start();
+                StartAutoHide();
         });
+    }
+
+    /// <summary>Keeps the panel expanded while set, or restores auto-hide when cleared.</summary>
+    public void SetAlwaysVisible(bool value)
+    {
+        Initialize();
+        if (_alwaysVisible == value)
+        {
+            UpdatePinState();
+            return;
+        }
+
+        _alwaysVisible = value;
+        UpdatePinState();
+        if (!_initialized)
+            return;
+
+        if (value)
+        {
+            _autoHide.Stop();
+            ShowPanel();
+        }
+        else if (_shown)
+        {
+            StartAutoHide();
+        }
     }
 
     /// <summary>Retracts the panel into the tail.</summary>
@@ -225,7 +254,10 @@ internal sealed partial class ControlBarView : UserControl
         ApplyButtonSettings();
         UpdatePinState();
         Tail.Visibility = Visibility.Visible;
-        ShowTail();
+        if (_alwaysVisible)
+            ShowPanel();
+        else
+            ShowTail();
     }
 
     private void OnHostSizeChanged()
@@ -250,8 +282,17 @@ internal sealed partial class ControlBarView : UserControl
         if (_hostMinimized)
         {
             _hostMinimized = false;
-            ShowTail();
+            if (_alwaysVisible)
+                ShowPanel();
+            else
+                ShowTail();
         }
+    }
+
+    private void StartAutoHide()
+    {
+        if (_shown && !_alwaysVisible && !_dragging)
+            _autoHide.Start();
     }
 
     private void ShowTail()
@@ -305,6 +346,7 @@ internal sealed partial class ControlBarView : UserControl
         ControlBarButtonCatalog.Fullscreen => FullscreenButton,
         ControlBarButtonCatalog.Minimize => MinimizeButton,
         ControlBarButtonCatalog.AlwaysOnTop => AlwaysOnTopButton,
+        ControlBarButtonCatalog.PanelAlwaysVisible => PanelAlwaysVisibleButton,
         ControlBarButtonCatalog.Fit => FitButton,
         ControlBarButtonCatalog.SizeToWindow => SizeToWindowButton,
         ControlBarButtonCatalog.ConnectionInfo => ConnectionInfoButton,
@@ -574,7 +616,7 @@ internal sealed partial class ControlBarView : UserControl
             _host.SetPanelPlacement(_side, _offset);
 
         Reposition();
-        _autoHide.Start();
+        StartAutoHide();
     }
 
     // ------------------------------------------------------------------
@@ -590,5 +632,14 @@ internal sealed partial class ControlBarView : UserControl
             ? Loc.T("controlbar.unpin")
             : Loc.T("controlbar.pin");
         AlwaysOnTopButton.Foreground = (Brush)FindResource(pinned ? "Accent" : "Muted");
+
+        var alwaysVisible = _host?.IsPanelAlwaysVisible ?? _alwaysVisible;
+        PanelAlwaysVisibleButton.IsEnabled = _host is not null;
+        PanelAlwaysVisibleButton.Content = alwaysVisible ? "\uE7B3" : "\uE890";
+        PanelAlwaysVisibleButton.ToolTip = alwaysVisible
+            ? Loc.T("controlbar.panelUnkeep")
+            : Loc.T("controlbar.panelKeep");
+        PanelAlwaysVisibleButton.Foreground =
+            (Brush)FindResource(alwaysVisible ? "Accent" : "Muted");
     }
 }

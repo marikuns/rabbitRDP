@@ -102,6 +102,9 @@
                 <Button x:Name="AlwaysOnTopButton" Content="&#xE718;"
                         Style="{StaticResource BarIconButton}"
                         ToolTip="{local:Loc controlbar.pin}" />
+                <Button x:Name="PanelAlwaysVisibleButton" Content="&#xE890;"
+                        Style="{StaticResource BarIconButton}"
+                        ToolTip="{local:Loc controlbar.panelKeep}" />
                 <Button x:Name="FitButton" Content="&#xE9A6;"
                         Style="{StaticResource BarIconButton}"
                         ToolTip="{local:Loc controlbar.fit}" />

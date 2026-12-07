@@ -10,6 +10,7 @@ internal static class ControlBarLabels
         ControlBarButtonCatalog.Fullscreen => "Развернуть/восстановить",
         ControlBarButtonCatalog.Minimize => "Свернуть",
         ControlBarButtonCatalog.AlwaysOnTop => "Поверх всех окон",
+        ControlBarButtonCatalog.PanelAlwaysVisible => "Панель всегда видима",
         ControlBarButtonCatalog.Fit => "Вписывание",
         ControlBarButtonCatalog.SizeToWindow => "Размер по окну",
         ControlBarButtonCatalog.ConnectionInfo => "Информация о соединении",
