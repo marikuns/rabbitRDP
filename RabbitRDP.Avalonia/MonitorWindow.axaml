@@ -4,6 +4,7 @@
         xmlns:controls="clr-namespace:RabbitRDP.Avalonia.Controls"
         xmlns:local="clr-namespace:RabbitRDP.Avalonia"
         x:Class="RabbitRDP.Avalonia.MonitorWindow"
+        Icon="avares://RabbitRDP.Avalonia/Assets/favicon.png"
         Title="RabbitRDP"
         Width="640" Height="400"
         MinWidth="420" MinHeight="230"

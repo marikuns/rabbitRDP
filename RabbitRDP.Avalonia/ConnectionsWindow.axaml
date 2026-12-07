@@ -3,6 +3,7 @@
         xmlns:local="clr-namespace:RabbitRDP.Avalonia"
         xmlns:controls="clr-namespace:RabbitRDP.Avalonia.Controls"
         x:Class="RabbitRDP.Avalonia.ConnectionsWindow"
+        Icon="avares://RabbitRDP.Avalonia/Assets/favicon.png"
         Title="RabbitRDP — подключения"
         Width="900" Height="780"
         CanResize="False"

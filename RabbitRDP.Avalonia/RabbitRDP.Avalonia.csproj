@@ -12,11 +12,13 @@
     <Product>RabbitRDP</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>..\rabbitrdp\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="..\rabbitrdp\config.example.json" Link="config.example.json" CopyToOutputDirectory="PreserveNewest" />
     <AvaloniaResource Include="..\rabbitrdp\Assets\*.png" Link="Assets\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\rabbitrdp\app.ico" Link="Assets\app.ico" />
   </ItemGroup>
 
   <ItemGroup>
