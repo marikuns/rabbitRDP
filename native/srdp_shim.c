@@ -130,6 +130,50 @@ static srdp_state_cb g_state_cb = NULL;
 static srdp_log_cb g_log_cb = NULL;
 static srdp_cursor_cb g_cursor_cb = NULL;
 static srdp_cert_cb g_cert_cb = NULL;
+static srdp_capabilities_cb g_cap_cb = NULL;
+static volatile LONG g_capabilities = 0;
+
+static void srdp_publish_capabilities(void)
+{
+	srdp_capabilities_cb cb = g_cap_cb;
+	void* user = g_user;
+	if (cb)
+		cb(user, (int32_t)srdp_atomic_load(&g_capabilities));
+}
+
+static void srdp_update_capability(int32_t bit, int enabled)
+{
+	const LONG before = srdp_atomic_load(&g_capabilities);
+	const LONG after = enabled ? (before | bit) : (before & ~bit);
+	if (after == before)
+		return;
+
+	InterlockedExchange(&g_capabilities, after);
+	srdp_publish_capabilities();
+}
+
+static void srdp_reset_capabilities(void)
+{
+	if (srdp_atomic_load(&g_capabilities) == 0)
+		return;
+
+	InterlockedExchange(&g_capabilities, 0);
+	srdp_publish_capabilities();
+}
+
+static int32_t srdp_channel_capability(const char* name)
+{
+	if (!name)
+		return 0;
+	if (strcmp(name, "rdpsnd") == 0 || strcmp(name, "AUDIO_PLAYBACK_DVC") == 0)
+		return SRDP_CAP_AUDIO_PLAYBACK;
+	if (strcmp(name, "audin") == 0 || strcmp(name, "ainput") == 0 ||
+	    strcmp(name, "AUDIO_INPUT_DVC") == 0)
+		return SRDP_CAP_AUDIO_CAPTURE;
+	if (strcmp(name, "cliprdr") == 0)
+		return SRDP_CAP_CLIPBOARD;
+	return 0;
+}
 
 /* logging */
 static int32_t g_log_level = 2; /* info */
@@ -618,6 +662,9 @@ static void srdp_on_channel_connected(void* context, const ChannelConnectedEvent
 		return;
 
 	srdp_log(2, "channel connected: %s", e->name);
+	const int32_t capability = srdp_channel_capability(e->name);
+	if (capability)
+		srdp_update_capability(capability, 1);
 	/* wires rdpgfx -> gdi_graphics_pipeline_init, geometry, video, ... */
 	freerdp_client_OnChannelConnectedEventHandler(context, e);
 }
@@ -628,6 +675,9 @@ static void srdp_on_channel_disconnected(void* context, const ChannelDisconnecte
 		return;
 
 	srdp_log(2, "channel disconnected: %s", e->name);
+	const int32_t capability = srdp_channel_capability(e->name);
+	if (capability)
+		srdp_update_capability(capability, 0);
 	freerdp_client_OnChannelDisconnectedEventHandler(context, e);
 }
 
@@ -1179,6 +1229,8 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	g_log_cb = cfg->on_log;
 	g_cursor_cb = cfg->on_cursor;
 	g_cert_cb = cfg->on_certificate_changed;
+	g_cap_cb = cfg->on_capabilities;
+	InterlockedExchange(&g_capabilities, 0);
 	g_log_level = (cfg->log_level >= 0 && cfg->log_level <= 5) ? cfg->log_level : 2;
 	srdp_resolve_cert_store();
 	g_enable_audio = cfg->enable_audio;
@@ -1318,6 +1370,7 @@ SRDP_API void srdp_stop(void)
 	if (instance)
 		freerdp_client_context_free(instance->context);
 
+	srdp_reset_capabilities();
 	notify_state(SRDP_STATE_DISCONNECTED, NULL);
 }
 
@@ -1366,6 +1419,11 @@ SRDP_API void srdp_keyboard(uint16_t flags, uint16_t code)
 SRDP_API int32_t srdp_state(void)
 {
 	return srdp_atomic_load(&g_run);
+}
+
+SRDP_API int32_t srdp_capabilities(void)
+{
+	return (int32_t)srdp_atomic_load(&g_capabilities);
 }
 
 SRDP_API void srdp_request_dump(const char* path)

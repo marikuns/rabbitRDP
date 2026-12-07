@@ -11,6 +11,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using FluentIcons.Avalonia;
 using RabbitRDP;
 using Rdp.Shared;
 using SkiaSharp;
@@ -76,6 +77,10 @@ public sealed partial class MonitorWindow : Window
     private static readonly IBrush ConnectedBrush = new SolidColorBrush(Color.FromRgb(76, 217, 100));
     private static readonly IBrush ConnectingBrush = new SolidColorBrush(Color.FromRgb(255, 204, 0));
     private static readonly IBrush DisconnectedBrush = new SolidColorBrush(Color.FromRgb(255, 59, 48));
+    private static readonly IBrush CapabilityActiveBrush =
+        new SolidColorBrush(Color.FromRgb(255, 255, 255));
+    private static readonly IBrush CapabilityInactiveBrush =
+        new SolidColorBrush(Color.FromRgb(107, 107, 118));
 
     private static readonly Cursor ArrowCursor = new(StandardCursorType.Arrow);
     private static readonly Cursor HiddenCursor = new(StandardCursorType.None);
@@ -167,6 +172,7 @@ public sealed partial class MonitorWindow : Window
             session.DesktopResized -= OnDesktopResized;
             session.StateChanged -= OnSessionStateChanged;
             session.CursorChanged -= OnCursorChanged;
+            session.CapabilitiesChanged -= OnCapabilitiesChanged;
             foreach (var entry in _cursorCache.Values)
                 entry.Dispose();
             _cursorCache.Clear();
@@ -176,6 +182,9 @@ public sealed partial class MonitorWindow : Window
         session.DesktopResized += OnDesktopResized;
         session.StateChanged += OnSessionStateChanged;
         session.CursorChanged += OnCursorChanged;
+        session.CapabilitiesChanged += OnCapabilitiesChanged;
+
+        UpdateCapabilities();
 
         Activated += (_, _) =>
         {
@@ -585,6 +594,45 @@ public sealed partial class MonitorWindow : Window
                 ShowDisconnected(state, info);
             }
             UpdateStateDot();
+            UpdateCapabilities();
+        });
+    }
+
+    private void OnCapabilitiesChanged(SessionCapabilities capabilities)
+    {
+        if (_closing)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_closing)
+                UpdateCapabilities();
+        }, DispatcherPriority.Background);
+    }
+
+    private void UpdateCapabilities()
+    {
+        var state = _session.CapabilityState;
+        ApplyCapability(AudioPlaybackIcon, state.Resolve(SessionCapabilities.AudioPlayback), "Звук");
+        ApplyCapability(AudioCaptureIcon, state.Resolve(SessionCapabilities.AudioCapture),
+                        "Микрофон");
+        ApplyCapability(ClipboardIcon, state.Resolve(SessionCapabilities.Clipboard),
+                        "Буфер обмена");
+        ApplyCapability(PrintersIcon, state.Resolve(SessionCapabilities.Printers), "Принтеры");
+    }
+
+    private static void ApplyCapability(SymbolIcon icon, CapabilityStatus status, string name)
+    {
+        var active = status == CapabilityStatus.Available;
+        icon.Foreground = active ? CapabilityActiveBrush : CapabilityInactiveBrush;
+        icon.Opacity = active ? 1.0 : 0.45;
+        ToolTip.SetTip(icon, status switch
+        {
+            CapabilityStatus.Available => $"{name}: доступно",
+            CapabilityStatus.DisabledByProfile => $"{name}: отключено в профиле",
+            CapabilityStatus.UnsupportedByServer => $"{name}: сервер не поддерживает",
+            CapabilityStatus.Pending => $"{name}: ожидание подключения",
+            CapabilityStatus.NotImplemented => $"{name}: не реализовано в клиенте",
+            _ => name,
         });
     }
 

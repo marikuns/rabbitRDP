@@ -32,10 +32,15 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     private static readonly Native.LogCb LogCbDelegate = OnLog;
     private static readonly Native.CursorCb CursorCbDelegate = OnCursor;
     private static readonly Native.CertCb CertCbDelegate = OnCertificateChanged;
+    private static readonly Native.CapabilitiesCb CapabilitiesCbDelegate = OnCapabilities;
 
     private static WpfSession? _current;
     private volatile bool _connected;
     private int _state;
+    private int _capabilities;
+    private bool _profileAudio = true;
+    private bool _profileMicrophone;
+    private bool _profileClipboard = true;
     private bool _started;
     private long _lastArrivalTick = Environment.TickCount64;
     private long _pendingInputTick;
@@ -46,6 +51,16 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     public event Action<int, string>? LogReceived; // level, message
     /// <summary>Remote pointer shape/visibility changed. Raised on the RDP thread.</summary>
     public event Action<CursorUpdate>? CursorChanged;
+    /// <summary>Negotiated capabilities changed. Raised on the RDP thread.</summary>
+    public event Action<SessionCapabilities>? CapabilitiesChanged;
+
+    /// <summary>Current negotiated capability mask.</summary>
+    public SessionCapabilities Capabilities =>
+        (SessionCapabilities)Volatile.Read(ref _capabilities);
+
+    /// <summary>Live snapshot used by the window chrome to resolve icon states.</summary>
+    public SessionCapabilityState CapabilityState =>
+        new(Capabilities, _profileAudio, _profileMicrophone, _profileClipboard, _connected);
 
     /// <summary>
     /// Asked on the RDP thread when the server certificate changed. The handler
@@ -68,6 +83,10 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
                       bool enableMicrophone = false)
     {
         _current = this;
+        _profileAudio = quality.Audio;
+        _profileMicrophone = enableMicrophone;
+        _profileClipboard = quality.Clipboard;
+        Interlocked.Exchange(ref _capabilities, 0);
 
         var mons = new int[monitors.Count * 6];
         for (var i = 0; i < monitors.Count; i++)
@@ -114,6 +133,7 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
             OnLog = LogCbDelegate,
             OnCursor = CursorCbDelegate,
             OnCertificateChanged = CertCbDelegate,
+            OnCapabilities = CapabilitiesCbDelegate,
         };
         Marshal.Copy(mons, 0, cfg.Monitors, mons.Length);
 
@@ -131,6 +151,7 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
         _started = false;
         CertificatePrompt.Cancel();
         Native.srdp_stop();
+        Interlocked.Exchange(ref _capabilities, 0);
         _current = null;
     }
 
@@ -328,6 +349,24 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     /// Native callback (RDP thread). Delegates the decision to the UI supplied
     /// handler; without one the certificate is accepted, as before.
     /// </summary>
+    private static void OnCapabilities(nint user, int capabilities)
+    {
+        try
+        {
+            var session = _current;
+            if (session is null)
+                return;
+
+            Volatile.Write(ref session._capabilities, capabilities);
+            Log.WriteRaw("INFO", $"session capabilities: 0x{capabilities:X}");
+            session.CapabilitiesChanged?.Invoke((SessionCapabilities)capabilities);
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"OnCapabilities failed: {ex.Message}");
+        }
+    }
+
     private static int OnCertificateChanged(nint user, string host, int port, string subject,
                                             string issuer, string fingerprint, string oldSubject,
                                             string oldIssuer, string oldFingerprint)

@@ -1,0 +1,67 @@
+namespace Rdp.Shared;
+
+/// <summary>
+/// Features negotiated for the current RDP session. Mirrors the native
+/// <c>SRDP_CAP_*</c> mask reported by <see cref="Native.srdp_capabilities"/>.
+/// </summary>
+[Flags]
+public enum SessionCapabilities
+{
+    None = 0,
+    AudioPlayback = 1 << 0,
+    AudioCapture = 1 << 1,
+    Clipboard = 1 << 2,
+    Printers = 1 << 3,
+}
+
+/// <summary>Why a capability is or is not usable in the current session.</summary>
+public enum CapabilityStatus
+{
+    /// <summary>The session is still connecting; the capability is not decided yet.</summary>
+    Pending,
+    /// <summary>Enabled in the profile and negotiated with the server.</summary>
+    Available,
+    /// <summary>The user disabled the capability in the connection profile.</summary>
+    DisabledByProfile,
+    /// <summary>Enabled in the profile, but the server did not accept the channel.</summary>
+    UnsupportedByServer,
+    /// <summary>The client does not implement this capability yet (printers).</summary>
+    NotImplemented,
+}
+
+/// <summary>
+/// Snapshot of the capability state used by the window chrome. Keeps the
+/// profile switches and the live connection state together so both clients
+/// resolve the same status without duplicating the rules.
+/// </summary>
+public readonly record struct SessionCapabilityState(
+    SessionCapabilities Capabilities,
+    bool AudioEnabled,
+    bool MicrophoneEnabled,
+    bool ClipboardEnabled,
+    bool Connected)
+{
+    public CapabilityStatus Resolve(SessionCapabilities capability)
+    {
+        // Printer redirection (rdpdr + printer device) is not implemented.
+        if (capability == SessionCapabilities.Printers)
+            return CapabilityStatus.NotImplemented;
+
+        var enabled = capability switch
+        {
+            SessionCapabilities.AudioPlayback => AudioEnabled,
+            SessionCapabilities.AudioCapture => MicrophoneEnabled,
+            SessionCapabilities.Clipboard => ClipboardEnabled,
+            _ => false,
+        };
+
+        if (!enabled)
+            return CapabilityStatus.DisabledByProfile;
+        if (!Connected)
+            return CapabilityStatus.Pending;
+
+        return (Capabilities & capability) != 0
+            ? CapabilityStatus.Available
+            : CapabilityStatus.UnsupportedByServer;
+    }
+}

@@ -36,6 +36,10 @@ public static class Native
                                [MarshalAs(UnmanagedType.LPStr)] string oldIssuer,
                                [MarshalAs(UnmanagedType.LPStr)] string oldFingerprint);
 
+    /// <summary>Called on the RDP thread when the negotiated capability mask changes.</summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void CapabilitiesCb(nint user, int capabilities);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct SrdpConfig
     {
@@ -72,6 +76,8 @@ public static class Native
         public int NetworkAutoDetect;
         // optional: asked when the server certificate changed; null = accept automatically
         [MarshalAs(UnmanagedType.FunctionPtr)] public CertCb? OnCertificateChanged;
+        // optional: negotiated capabilities changed (SRDP_CAP_*); null = ignore
+        [MarshalAs(UnmanagedType.FunctionPtr)] public CapabilitiesCb? OnCapabilities;
     }
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -94,6 +100,10 @@ public static class Native
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern int srdp_state();
+
+    /// <summary>Current negotiated capability mask (<see cref="SessionCapabilities"/>).</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int srdp_capabilities();
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern void srdp_request_dump([MarshalAs(UnmanagedType.LPStr)] string path);

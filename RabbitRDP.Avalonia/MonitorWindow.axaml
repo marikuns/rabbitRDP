@@ -26,13 +26,33 @@
               BorderThickness="0,0,0,1"
               PointerPressed="Header_PointerPressed"
               PointerMoved="Header_PointerMoved">
-        <Grid ColumnDefinitions="Auto,*,Auto">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
           <Ellipse x:Name="StateDot" Grid.Column="0" Width="8" Height="8"
                    Fill="#FF3B30" Margin="12,0,10,0" VerticalAlignment="Center" />
           <TextBlock x:Name="TitleText" Grid.Column="1"
                      Foreground="#DCDCDC" FontSize="12"
                      VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-          <StackPanel Grid.Column="2" Orientation="Horizontal">
+          <!-- negotiated session capabilities: bright when available, dimmed otherwise -->
+          <StackPanel x:Name="CapabilityStrip" Grid.Column="2" Orientation="Horizontal"
+                      VerticalAlignment="Center" Margin="8,0,6,0" Spacing="1">
+            <icons:SymbolIcon x:Name="AudioPlaybackIcon"
+                              Symbol="{x:Static local:Icons.AudioPlayback}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+            <icons:SymbolIcon x:Name="AudioCaptureIcon"
+                              Symbol="{x:Static local:Icons.AudioCapture}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+            <icons:SymbolIcon x:Name="ClipboardIcon"
+                              Symbol="{x:Static local:Icons.Clipboard}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+            <icons:SymbolIcon x:Name="PrintersIcon"
+                              Symbol="{x:Static local:Icons.Printers}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Grid.Column="3" Orientation="Horizontal">
             <Button x:Name="MinimizeButton" Width="38" Height="29"
                     Theme="{StaticResource CaptionButton}"
                     ToolTip.Tip="Свернуть окно">

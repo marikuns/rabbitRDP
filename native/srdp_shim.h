@@ -37,6 +37,16 @@ extern "C"
 		SRDP_STATE_ERROR = 3
 	};
 
+	/* Capabilities negotiated for the current session. Printers are reserved
+	 * for future rdpdr redirection and stay clear for now. */
+	enum
+	{
+		SRDP_CAP_AUDIO_PLAYBACK = 1 << 0,
+		SRDP_CAP_AUDIO_CAPTURE = 1 << 1,
+		SRDP_CAP_CLIPBOARD = 1 << 2,
+		SRDP_CAP_PRINTERS = 1 << 3
+	};
+
 	/* callbacks */
 	typedef void (*srdp_frame_cb)(void* user, const uint8_t* buffer, int32_t stride, int32_t x,
 	                              int32_t y, int32_t w, int32_t h);
@@ -58,6 +68,9 @@ extern "C"
 	                                const char* subject, const char* issuer,
 	                                const char* fingerprint, const char* old_subject,
 	                                const char* old_issuer, const char* old_fingerprint);
+
+	/* Called on the RDP thread whenever the negotiated capability mask changes. */
+	typedef void (*srdp_capabilities_cb)(void* user, int32_t capabilities);
 
 	/* monitors: monitor_count * 6 int32: x, y, width, height, isPrimary, origScreen */
 	typedef struct
@@ -101,6 +114,8 @@ extern "C"
 		/* optional: asked on the RDP thread when the server certificate changed;
 		 * NULL keeps the legacy behaviour (accept automatically) */
 		srdp_cert_cb on_certificate_changed;
+		/* optional: negotiated capabilities changed (may be NULL) */
+		srdp_capabilities_cb on_capabilities;
 	} srdp_config;
 
 	/* Start (only one session per process). Returns SRDP_OK or negative error. */
@@ -120,6 +135,9 @@ extern "C"
 	SRDP_API void srdp_keyboard(uint16_t flags, uint16_t code);
 
 	SRDP_API int32_t srdp_state(void);
+
+	/* Current negotiated capability mask (SRDP_CAP_*). */
+	SRDP_API int32_t srdp_capabilities(void);
 
 	/* request a raw BGRA framebuffer dump (written on the next frame) */
 	SRDP_API void srdp_request_dump(const char* path);

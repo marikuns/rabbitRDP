@@ -18,6 +18,17 @@
                       UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
+    <Window.Resources>
+        <Style x:Key="CapabilityGlyph" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Margin" Value="3,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="#6B6B76" />
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+    </Window.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition x:Name="HeaderRow" Height="30" />
@@ -34,6 +45,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <Ellipse x:Name="StateDot" Grid.Column="0" Width="8" Height="8"
@@ -44,7 +56,20 @@
                            Foreground="#DCDCDC" FontSize="12"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                <!-- negotiated session capabilities: bright when available, dimmed otherwise -->
+                <StackPanel x:Name="CapabilityStrip" Grid.Column="2" Orientation="Horizontal"
+                            VerticalAlignment="Center" Margin="8,0,6,0">
+                    <TextBlock x:Name="AudioPlaybackIcon" Text="&#xE767;"
+                               Style="{StaticResource CapabilityGlyph}" />
+                    <TextBlock x:Name="AudioCaptureIcon" Text="&#xE720;"
+                               Style="{StaticResource CapabilityGlyph}" />
+                    <TextBlock x:Name="ClipboardIcon" Text="&#xE77F;"
+                               Style="{StaticResource CapabilityGlyph}" />
+                    <TextBlock x:Name="PrintersIcon" Text="&#xE749;"
+                               Style="{StaticResource CapabilityGlyph}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal">
                     <Button x:Name="MinimizeButton" Content="—" Width="38" Height="29"
                             Focusable="False"
                             Style="{StaticResource HeaderButtonStyle}"

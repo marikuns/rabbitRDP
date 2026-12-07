@@ -68,6 +68,10 @@ internal sealed partial class MonitorWindow : Window
     private static readonly Brush ConnectedBrush = new SolidColorBrush(Color.FromRgb(76, 217, 100));
     private static readonly Brush ConnectingBrush = new SolidColorBrush(Color.FromRgb(255, 204, 0));
     private static readonly Brush DisconnectedBrush = new SolidColorBrush(Color.FromRgb(255, 59, 48));
+    private static readonly Brush CapabilityActiveBrush =
+        new SolidColorBrush(Color.FromRgb(255, 255, 255));
+    private static readonly Brush CapabilityInactiveBrush =
+        new SolidColorBrush(Color.FromRgb(107, 107, 118));
 
     public MonitorWindow(WpfSession session, MonitorLayout monitor, int index, string profileName,
                          Action? toggleDebug = null, Action<MonitorWindow>? toggleControlBar = null,
@@ -142,6 +146,7 @@ internal sealed partial class MonitorWindow : Window
             session.DesktopResized -= OnDesktopResized;
             session.StateChanged -= OnSessionStateChanged;
             session.CursorChanged -= OnCursorChanged;
+            session.CapabilitiesChanged -= OnCapabilitiesChanged;
             _cursorCache.Clear();
             Log.WriteRaw("INFO", $"monitor {_index + 1}: window closed");
         };
@@ -149,6 +154,9 @@ internal sealed partial class MonitorWindow : Window
         session.DesktopResized += OnDesktopResized;
         session.StateChanged += OnSessionStateChanged;
         session.CursorChanged += OnCursorChanged;
+        session.CapabilitiesChanged += OnCapabilitiesChanged;
+
+        UpdateCapabilities();
     }
 
     /// <summary>Places the window on its local screen, centered, scaled to ~90% of the work area.</summary>
@@ -395,7 +403,50 @@ internal sealed partial class MonitorWindow : Window
                 ShowDisconnected(state, info);
             }
             UpdateStateDot();
+            UpdateCapabilities();
         }));
+    }
+
+    private void OnCapabilitiesChanged(SessionCapabilities capabilities)
+    {
+        if (Dispatcher.HasShutdownStarted)
+            return;
+        Dispatcher.BeginInvoke(new Action(UpdateCapabilities));
+    }
+
+    private void UpdateCapabilities()
+    {
+        var state = _session.CapabilityState;
+        ApplyCapability(AudioPlaybackIcon,
+                        state.Resolve(SessionCapabilities.AudioPlayback),
+                        "monitor.capability.audioPlayback");
+        ApplyCapability(AudioCaptureIcon,
+                        state.Resolve(SessionCapabilities.AudioCapture),
+                        "monitor.capability.audioCapture");
+        ApplyCapability(ClipboardIcon,
+                        state.Resolve(SessionCapabilities.Clipboard),
+                        "monitor.capability.clipboard");
+        ApplyCapability(PrintersIcon,
+                        state.Resolve(SessionCapabilities.Printers),
+                        "monitor.capability.printers");
+    }
+
+    private static void ApplyCapability(TextBlock icon, CapabilityStatus status, string nameKey)
+    {
+        var active = status == CapabilityStatus.Available;
+        icon.Foreground = active ? CapabilityActiveBrush : CapabilityInactiveBrush;
+        icon.Opacity = active ? 1.0 : 0.45;
+
+        var statusKey = status switch
+        {
+            CapabilityStatus.Available => "monitor.capability.available",
+            CapabilityStatus.DisabledByProfile => "monitor.capability.disabledByProfile",
+            CapabilityStatus.UnsupportedByServer => "monitor.capability.unsupported",
+            CapabilityStatus.Pending => "monitor.capability.pending",
+            CapabilityStatus.NotImplemented => "monitor.capability.notImplemented",
+            _ => "monitor.capability.pending",
+        };
+        icon.ToolTip = Loc.F(statusKey, Loc.T(nameKey));
     }
 
     private void OnLanguageChanged()
@@ -410,6 +461,7 @@ internal sealed partial class MonitorWindow : Window
         Title = Loc.F("monitor.title", _profileName, _index + 1);
         TitleText.Text = Loc.F("monitor.titleText", _profileName, _index + 1,
             (int)_remote.Width, (int)_remote.Height);
+        UpdateCapabilities();
 
         if (DisconnectedOverlay.Visibility != Visibility.Visible)
             return;

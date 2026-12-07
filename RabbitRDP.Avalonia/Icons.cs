@@ -26,6 +26,12 @@ public static class Icons
     public const Symbol Reconnect = Symbol.ArrowClockwise;
     public const Symbol Disconnect = Symbol.Power;
 
+    // session capability indicators
+    public const Symbol AudioPlayback = Symbol.Speaker2;
+    public const Symbol AudioCapture = Symbol.Mic;
+    public const Symbol Clipboard = Symbol.Clipboard;
+    public const Symbol Printers = Symbol.Print;
+
     // settings sections
     public const Symbol Connection = Symbol.PlugConnected;
     public const Symbol Desktop = Symbol.Desktop;

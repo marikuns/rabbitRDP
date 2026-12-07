@@ -29,6 +29,8 @@ Native.FrameCb frame = (_, buffer, stride, x, y, w, h) =>
 Native.SizeCb size = (_, w, h) => Console.WriteLine($"[size] {w}x{h}");
 Native.StateCb state = (_, s, info) => Console.WriteLine($"[state] {s} {info}");
 Native.LogCb log = (_, level, msg) => Console.WriteLine($"[log:{level}] {msg}");
+Native.CapabilitiesCb capabilities = (_, caps) =>
+    Console.WriteLine($"[caps] 0x{caps:X} ({caps})");
 
 var cfg = new Native.SrdpConfig
 {
@@ -51,6 +53,7 @@ var cfg = new Native.SrdpConfig
     OnSize = size,
     OnState = state,
     OnLog = log,
+    OnCapabilities = capabilities,
 };
 
 Console.WriteLine($"connecting to {host}:{port} as '{user}'...");
@@ -69,6 +72,7 @@ while (DateTime.UtcNow < deadline)
     mouseTests++;
 }
 
+Console.WriteLine($"final capabilities: 0x{Native.srdp_capabilities():X}");
 Native.srdp_stop();
 Console.WriteLine("done");
 return 0;
