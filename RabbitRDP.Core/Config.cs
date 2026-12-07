@@ -509,6 +509,39 @@ public static class ConfigLoader
     }
 
     /// <summary>
+    /// True when applying <paramref name="updated"/> over <paramref name="current"/>
+    /// requires a new RDP connection. Monitors, window geometry and purely
+    /// client-side display options are excluded: they can be applied live.
+    /// </summary>
+    public static bool RequiresReconnect(ConnectionProfile? current, ConnectionProfile? updated)
+    {
+        if (current is null || updated is null)
+            return true;
+
+        return current.Host != updated.Host
+               || current.Port != updated.Port
+               || current.Username != updated.Username
+               || current.Domain != updated.Domain
+               || current.LogLevel != updated.LogLevel
+               || current.Audio != updated.Audio
+               || current.Microphone != updated.Microphone
+               || current.Clipboard != updated.Clipboard
+               || current.DebugDump != updated.DebugDump
+               || current.Udp != updated.Udp
+               || current.Gfx != updated.Gfx
+               || current.FrameAck != updated.FrameAck
+               || current.QualityProfile != updated.QualityProfile
+               || current.ColorDepth != updated.ColorDepth
+               || current.GfxMode != updated.GfxMode
+               || current.DisableWallpaper != updated.DisableWallpaper
+               || current.DisableFullWindowDrag != updated.DisableFullWindowDrag
+               || current.DisableMenuAnims != updated.DisableMenuAnims
+               || current.DisableThemes != updated.DisableThemes
+               || current.FontSmoothing != updated.FontSmoothing
+               || current.DesktopComposition != updated.DesktopComposition;
+    }
+
+    /// <summary>
     /// Normalizes a custom monitor layout: drops invalid sizes, caps at 16
     /// monitors and shifts the whole group so min(x) = min(y) = 0. Relative
     /// positions, sizes and the primary flag are preserved.

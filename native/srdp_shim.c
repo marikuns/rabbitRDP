@@ -32,6 +32,7 @@
 #include <freerdp/channels/cliprdr.h>
 #include <freerdp/channels/drdynvc.h>
 #include <freerdp/client/cliprdr.h>
+#include <freerdp/client/disp.h>
 #include <freerdp/event.h>
 #include <freerdp/multitransport.h>
 #include <winpr/crt.h>
@@ -124,6 +125,7 @@ static int32_t g_allow_font_smoothing = 1;
 static int32_t g_allow_desktop_composition = 1;
 static int32_t g_connection_type = 0;
 static int32_t g_network_auto_detect = 0;
+static int32_t g_enable_live_layout = 1;
 /* server Error Info code captured before freerdp_disconnect() resets rdp->errorInfo */
 static UINT32 g_last_error_info = 0;
 
@@ -148,6 +150,18 @@ static uint8_t* g_clipboard_local = NULL;
 static int32_t g_clipboard_local_size = 0;
 static srdp_clipboard_text_cb g_clipboard_text_cb = NULL;
 
+/* Display control ([MS-RDPEDISP]): the managed side queues a layout, the RDP
+ * thread sends it after the server caps arrive. */
+static CRITICAL_SECTION g_display_lock;
+static DispClientContext* g_disp = NULL;
+static BOOL g_disp_caps_ready = FALSE;
+static UINT32 g_disp_max_monitors = 16;
+static ULONGLONG g_disp_caps_tick = 0;
+static BOOL g_display_pending = FALSE;
+static rdpMonitor* g_display_pending_monitors = NULL;
+static UINT32 g_display_pending_count = 0;
+static srdp_display_result_cb g_display_result_cb = NULL;
+
 /* Connection metrics: FreeRDP stats are sampled on the RDP thread; the UI
  * reads only the protected snapshot. */
 static CRITICAL_SECTION g_metrics_lock;
@@ -161,6 +175,10 @@ static size_t g_stat_rtt_base = (size_t)-1;
 static size_t g_stat_rtt_average = (size_t)-1;
 
 static void srdp_log(int32_t level, const char* fmt, ...);
+static void srdp_display_attach(DispClientContext* disp);
+static void srdp_display_detach(void);
+static void srdp_display_pump(freerdp* instance);
+static void srdp_display_reset(void);
 
 static void srdp_publish_capabilities(void)
 {
@@ -711,6 +729,218 @@ static pBeginPaint g_orig_begin_paint = NULL;
 static char g_dump_req_path[1024] = { 0 };
 static volatile LONG g_dump_req = 0;
 
+/* ------------------------------------------------------------------ */
+/* display control ([MS-RDPEDISP])                                     */
+/* ------------------------------------------------------------------ */
+
+static void srdp_display_report(int32_t result)
+{
+	int32_t width = 0;
+	int32_t height = 0;
+
+	if (g_instance && g_instance->context && g_instance->context->settings)
+	{
+		width = (int32_t)freerdp_settings_get_uint32(g_instance->context->settings,
+		                                            FreeRDP_DesktopWidth);
+		height = (int32_t)freerdp_settings_get_uint32(g_instance->context->settings,
+		                                             FreeRDP_DesktopHeight);
+	}
+
+	if (result == SRDP_OK)
+		srdp_log(2, "display control: layout sent, desktop %dx%d", (int)width, (int)height);
+	else
+		srdp_log(3, "display control: layout failed, rc=%d, desktop %dx%d", (int)result,
+		         (int)width, (int)height);
+
+	srdp_display_result_cb cb = g_display_result_cb;
+	if (cb)
+		cb(g_user, result, width, height);
+}
+
+static UINT srdp_display_on_caps(DispClientContext* disp, UINT32 maxMonitors,
+                                 UINT32 maxMonitorAreaFactorA, UINT32 maxMonitorAreaFactorB)
+{
+	WINPR_UNUSED(disp);
+
+	EnterCriticalSection(&g_display_lock);
+	g_disp_caps_ready = TRUE;
+	g_disp_max_monitors = (maxMonitors > 0 && maxMonitors <= 16) ? maxMonitors : 16;
+	g_disp_caps_tick = GetTickCount64();
+	LeaveCriticalSection(&g_display_lock);
+
+	srdp_log(2, "display control: caps maxMonitors=%u area=%u/%u", (unsigned)maxMonitors,
+	         (unsigned)maxMonitorAreaFactorA, (unsigned)maxMonitorAreaFactorB);
+	srdp_update_capability(SRDP_CAP_DISPLAY_CONTROL, 1);
+	return CHANNEL_RC_OK;
+}
+
+static void srdp_display_attach(DispClientContext* disp)
+{
+	if (!disp)
+		return;
+
+	EnterCriticalSection(&g_display_lock);
+	g_disp = disp;
+	g_disp_caps_ready = FALSE;
+	g_disp_max_monitors = 16;
+	LeaveCriticalSection(&g_display_lock);
+
+	disp->DisplayControlCaps = srdp_display_on_caps;
+	srdp_log(2, "display control: channel connected, waiting for caps");
+}
+
+static void srdp_display_detach(void)
+{
+	BOOL had_pending = FALSE;
+
+	EnterCriticalSection(&g_display_lock);
+	had_pending = g_display_pending;
+	g_display_pending = FALSE;
+	free(g_display_pending_monitors);
+	g_display_pending_monitors = NULL;
+	g_display_pending_count = 0;
+	g_disp = NULL;
+	g_disp_caps_ready = FALSE;
+	g_disp_max_monitors = 16;
+	LeaveCriticalSection(&g_display_lock);
+
+	srdp_update_capability(SRDP_CAP_DISPLAY_CONTROL, 0);
+	if (had_pending)
+		srdp_display_report(SRDP_ERR_UNSUPPORTED);
+}
+
+static void srdp_display_reset(void)
+{
+	EnterCriticalSection(&g_display_lock);
+	g_display_pending = FALSE;
+	free(g_display_pending_monitors);
+	g_display_pending_monitors = NULL;
+	g_display_pending_count = 0;
+	g_disp = NULL;
+	g_disp_caps_ready = FALSE;
+	g_disp_max_monitors = 16;
+	LeaveCriticalSection(&g_display_lock);
+}
+
+/* Runs on the RDP thread after event handles have been processed. */
+static void srdp_display_pump(freerdp* instance)
+{
+	DispClientContext* disp = NULL;
+	rdpMonitor* monitors = NULL;
+	UINT32 count = 0;
+	UINT32 max_monitors = 16;
+	BOOL unsupported = FALSE;
+	BOOL busy = FALSE;
+
+	if (!instance || !instance->context)
+		return;
+
+	EnterCriticalSection(&g_display_lock);
+	if (!g_display_pending)
+	{
+		LeaveCriticalSection(&g_display_lock);
+		return;
+	}
+
+	if (!g_disp)
+	{
+		unsupported = TRUE;
+	}
+	else if (!g_disp_caps_ready)
+	{
+		busy = TRUE;
+	}
+	else
+	{
+		const ULONGLONG elapsed = GetTickCount64() - g_disp_caps_tick;
+		if (elapsed < 350)
+		{
+			busy = TRUE;
+		}
+		else
+		{
+			disp = g_disp;
+			max_monitors = g_disp_max_monitors;
+			monitors = g_display_pending_monitors;
+			count = g_display_pending_count;
+			g_display_pending_monitors = NULL;
+			g_display_pending_count = 0;
+			g_display_pending = FALSE;
+		}
+	}
+	LeaveCriticalSection(&g_display_lock);
+
+	if (busy)
+		return;
+
+	if (unsupported)
+	{
+		EnterCriticalSection(&g_display_lock);
+		g_display_pending = FALSE;
+		free(g_display_pending_monitors);
+		g_display_pending_monitors = NULL;
+		g_display_pending_count = 0;
+		LeaveCriticalSection(&g_display_lock);
+		srdp_display_report(SRDP_ERR_UNSUPPORTED);
+		return;
+	}
+
+	if (!disp || !disp->SendMonitorLayout || count == 0 || count > max_monitors)
+	{
+		free(monitors);
+		srdp_display_report((count > max_monitors) ? SRDP_ERR_PARAM : SRDP_ERR_DISPLAY);
+		return;
+	}
+
+	rdpSettings* settings = instance->context->settings;
+	DISPLAY_CONTROL_MONITOR_LAYOUT* layouts =
+	    (DISPLAY_CONTROL_MONITOR_LAYOUT*)calloc(count, sizeof(DISPLAY_CONTROL_MONITOR_LAYOUT));
+	if (!layouts)
+	{
+		free(monitors);
+		srdp_display_report(SRDP_ERR_ALLOC);
+		return;
+	}
+
+	for (UINT32 i = 0; i < count; i++)
+	{
+		const rdpMonitor* monitor = &monitors[i];
+		DISPLAY_CONTROL_MONITOR_LAYOUT* layout = &layouts[i];
+		layout->Flags = monitor->is_primary ? DISPLAY_CONTROL_MONITOR_PRIMARY : 0;
+		layout->Left = monitor->x;
+		layout->Top = monitor->y;
+		layout->Width = (UINT32)monitor->width;
+		layout->Height = (UINT32)monitor->height;
+		layout->Orientation = ORIENTATION_LANDSCAPE;
+		layout->PhysicalWidth = 0;
+		layout->PhysicalHeight = 0;
+		layout->DesktopScaleFactor = settings
+		    ? freerdp_settings_get_uint32(settings, FreeRDP_DesktopScaleFactor)
+		    : 0;
+		layout->DeviceScaleFactor =
+		    settings ? freerdp_settings_get_uint32(settings, FreeRDP_DeviceScaleFactor) : 0;
+	}
+
+	const UINT rc = disp->SendMonitorLayout(disp, count, layouts);
+	free(layouts);
+
+	if (rc != CHANNEL_RC_OK)
+	{
+		free(monitors);
+		srdp_display_report(SRDP_ERR_DISPLAY);
+		return;
+	}
+
+	/* Keep the last applied layout for diagnostics and future reconnects. */
+	EnterCriticalSection(&g_lock);
+	free(g_monitors);
+	g_monitors = monitors;
+	g_monitor_count = count;
+	LeaveCriticalSection(&g_lock);
+
+	srdp_display_report(SRDP_OK);
+}
+
 static void notify_state(int32_t state, const char* info)
 {
 	srdp_state_cb cb = g_state_cb;
@@ -1037,6 +1267,8 @@ static void srdp_on_channel_connected(void* context, const ChannelConnectedEvent
 		srdp_update_capability(capability, 1);
 	if (strcmp(e->name, "cliprdr") == 0)
 		srdp_clipboard_attach((CliprdrClientContext*)e->pInterface);
+	if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0)
+		srdp_display_attach((DispClientContext*)e->pInterface);
 	/* wires rdpgfx -> gdi_graphics_pipeline_init, geometry, video, ... */
 	freerdp_client_OnChannelConnectedEventHandler(context, e);
 }
@@ -1055,6 +1287,8 @@ static void srdp_on_channel_disconnected(void* context, const ChannelDisconnecte
 		srdp_update_capability(SRDP_CAP_CLIPBOARD_VERIFIED, 0);
 		srdp_clipboard_detach();
 	}
+	if (strcmp(e->name, DISP_DVC_CHANNEL_NAME) == 0)
+		srdp_display_detach();
 	freerdp_client_OnChannelDisconnectedEventHandler(context, e);
 }
 
@@ -1226,10 +1460,19 @@ static BOOL srdp_pre_connect(freerdp* instance)
 		return FALSE;
 	if (!freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, TRUE))
 		return FALSE;
-	if (!freerdp_settings_set_bool(settings, FreeRDP_UseMultimon, g_monitor_count > 1))
+	const BOOL live_layout = g_enable_live_layout != 0;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_SupportDisplayControl, live_layout))
 		return FALSE;
-	if (!freerdp_settings_set_bool(settings, FreeRDP_ForceMultimon, g_monitor_count > 1))
+	if (!freerdp_settings_set_bool(settings, FreeRDP_DynamicResolutionUpdate, live_layout))
 		return FALSE;
+	/* Dynamic monitor add/remove needs multimon negotiation from the start. */
+	const BOOL multimon = live_layout || g_monitor_count > 1;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_UseMultimon, multimon))
+		return FALSE;
+	if (!freerdp_settings_set_bool(settings, FreeRDP_ForceMultimon, multimon))
+		return FALSE;
+	srdp_log(2, "live display topology: %s (multimon=%d)", live_layout ? "enabled" : "disabled",
+	         multimon ? 1 : 0);
 	/* Do not let FreeRDP tunnel RDP through HTTPS_PROXY (it stalls the stream and
 	 * disables UDP multitransport). Clearing the env vars keeps ProxyType=NONE. */
 	srdp_unset_env("HTTPS_PROXY");
@@ -1513,6 +1756,7 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 			}
 
 			srdp_clipboard_pump();
+			srdp_display_pump(instance);
 			if (tick - last_metrics_sample >= 1000)
 			{
 				srdp_metrics_sample(instance->context);
@@ -1616,6 +1860,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	g_cert_cb = cfg->on_certificate_changed;
 	g_cap_cb = cfg->on_capabilities;
 	g_clipboard_text_cb = cfg->on_clipboard_text;
+	g_display_result_cb = cfg->on_display_result;
 	InterlockedExchange(&g_capabilities, 0);
 	g_log_level = (cfg->log_level >= 0 && cfg->log_level <= 5) ? cfg->log_level : 2;
 	srdp_resolve_cert_store();
@@ -1625,6 +1870,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	g_enable_udp = (cfg->enable_udp != 0) ? 1 : 0;
 	g_frame_ack = (cfg->frame_ack >= 0 && cfg->frame_ack <= 16) ? cfg->frame_ack : 2;
 	g_enable_gfx = (cfg->enable_gfx == 0) ? 0 : 1;
+	g_enable_live_layout = (cfg->enable_live_layout != 0) ? 1 : 0;
 
 	/* New callers set color_depth; old ones leave it 0 and keep the legacy behaviour. */
 	const BOOL legacy_quality = (cfg->color_depth == 0);
@@ -1672,6 +1918,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	{
 		InitializeCriticalSection(&g_lock);
 		InitializeCriticalSection(&g_clipboard_lock);
+		InitializeCriticalSection(&g_display_lock);
 		InitializeCriticalSection(&g_metrics_lock);
 		g_initialized = 1;
 #ifdef _WIN32
@@ -1683,6 +1930,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 
 	srdp_clipboard_reset();
 	srdp_metrics_reset();
+	srdp_display_reset();
 
 	InterlockedExchange(&g_connected, 0);
 	InterlockedExchange(&g_reconnect_requested, 0);
@@ -1763,6 +2011,7 @@ SRDP_API void srdp_stop(void)
 		freerdp_client_context_free(instance->context);
 
 	srdp_clipboard_reset();
+	srdp_display_reset();
 	srdp_metrics_reset();
 	srdp_reset_capabilities();
 	notify_state(SRDP_STATE_DISCONNECTED, NULL);
@@ -1859,6 +2108,69 @@ SRDP_API void srdp_clipboard_set_text(const uint8_t* utf16, int32_t bytes)
 	LeaveCriticalSection(&g_clipboard_lock);
 
 	srdp_log(1, "clipboard: local text %d bytes", bytes);
+}
+
+SRDP_API int srdp_set_monitors(const int32_t* monitors, int32_t monitor_count)
+{
+	if (!g_initialized)
+		return SRDP_ERR_PARAM;
+
+	/* monitor_count == 0 cancels a queued layout that has not been sent yet */
+	if (monitor_count == 0)
+	{
+		EnterCriticalSection(&g_display_lock);
+		g_display_pending = FALSE;
+		free(g_display_pending_monitors);
+		g_display_pending_monitors = NULL;
+		g_display_pending_count = 0;
+		LeaveCriticalSection(&g_display_lock);
+		return SRDP_OK;
+	}
+
+	if (!monitors || monitor_count < 0 || monitor_count > 16)
+		return SRDP_ERR_PARAM;
+	if (srdp_atomic_load(&g_connected) != 1)
+		return SRDP_ERR_BUSY;
+
+	rdpMonitor* copy = (rdpMonitor*)calloc((size_t)monitor_count, sizeof(rdpMonitor));
+	if (!copy)
+		return SRDP_ERR_ALLOC;
+
+	for (int32_t i = 0; i < monitor_count; i++)
+	{
+		const int32_t* src = &monitors[i * 6];
+		rdpMonitor* m = &copy[i];
+		m->x = src[0];
+		m->y = src[1];
+		m->width = src[2];
+		m->height = src[3];
+		m->is_primary = (src[4] != 0) ? TRUE : FALSE;
+		m->orig_screen = (UINT32)src[5];
+	}
+
+	BOOL supported = FALSE;
+	EnterCriticalSection(&g_display_lock);
+	supported = (g_disp != NULL) ? TRUE : FALSE;
+	if (supported)
+	{
+		/* Only the newest layout is kept: fast dock/undock sequences collapse. */
+		free(g_display_pending_monitors);
+		g_display_pending_monitors = copy;
+		g_display_pending_count = (UINT32)monitor_count;
+		g_display_pending = TRUE;
+		copy = NULL;
+	}
+	LeaveCriticalSection(&g_display_lock);
+
+	free(copy);
+	if (!supported)
+	{
+		srdp_log(2, "display control: layout request rejected, channel not connected");
+		return SRDP_ERR_UNSUPPORTED;
+	}
+
+	srdp_log(2, "display control: layout queued (%d monitors)", (int)monitor_count);
+	return SRDP_OK;
 }
 
 SRDP_API void srdp_request_dump(const char* path)

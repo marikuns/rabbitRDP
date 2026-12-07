@@ -28,8 +28,8 @@ internal sealed partial class MonitorWindow : Window
     internal static WpfAppController? Controller { get; set; }
 
     private readonly WpfSession _session;
-    private readonly Rect _remote; // remote monitor rect in desktop coords
-    private readonly int _index;
+    private Rect _remote; // remote monitor rect in desktop coords
+    private int _index;
     private readonly string _profileName;
     private readonly Action? _toggleDebug;
     private readonly Action<MonitorWindow>? _toggleControlBar;
@@ -194,6 +194,20 @@ internal sealed partial class MonitorWindow : Window
 
     /// <summary>Index of this window in the session's monitor list.</summary>
     public int Index => _index;
+
+    /// <summary>
+    /// Points this window at another remote monitor slice without recreating it.
+    /// Used by the live topology path after the server adopted a new layout.
+    /// </summary>
+    public void SetMonitor(MonitorLayout monitor, int index)
+    {
+        _remote = new Rect(monitor.X, monitor.Y, monitor.Width, monitor.Height);
+        _index = index;
+        UpdateImageLayout();
+        ApplyLocalizedTexts();
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: slice updated to {monitor.Width}×{monitor.Height} at {monitor.X},{monitor.Y}");
+    }
 
     /// <summary>Current control-bar dock side (persisted with the window layout).</summary>
     public ControlBarSide PanelSide => _panelSide;
@@ -452,7 +466,9 @@ internal sealed partial class MonitorWindow : Window
         _lastMetricsTick = Environment.TickCount64;
         _lastMetricsBytesReceived = metrics.EffectiveBytesReceived;
         _lastMetricsFrames = metrics.FramesTotal;
-        ConnectionInfoLine.Text = $"ping: {PingText(metrics)}, fps: 0, UDP: {(metrics.UdpActive ? "on" : "off")}";
+        ConnectionInfoLine.Text =
+            $"ping: {PingText(metrics)}, fps: 0, UDP: {(metrics.UdpActive ? "on" : "off")}, " +
+            $"live layout: {LiveLayoutText}";
         BitrateText.Text = BitrateUnits.Format(0, BitrateUnits.ForAverage(0));
         BitrateMaxText.Text = "max --";
         BitrateLine.Points = new PointCollection
@@ -491,7 +507,8 @@ internal sealed partial class MonitorWindow : Window
         var fps = (int)Math.Round(framesDelta / elapsed);
         var mbps = bytesDelta * 8.0 / 1_000_000.0 / elapsed;
         ConnectionInfoLine.Text =
-            $"ping: {PingText(metrics)}, fps: {fps}, UDP: {(metrics.UdpActive ? "on" : "off")}";
+            $"ping: {PingText(metrics)}, fps: {fps}, UDP: {(metrics.UdpActive ? "on" : "off")}, " +
+            $"live layout: {LiveLayoutText}";
 
         _bitrateSamples.Add(mbps);
         if (_bitrateSamples.Count > BitrateSampleCount)
@@ -505,6 +522,8 @@ internal sealed partial class MonitorWindow : Window
 
     private static string PingText(ConnectionMetrics metrics) =>
         metrics.RttMs > 0 ? metrics.RttMs.ToString() : "--";
+
+    private string LiveLayoutText => _session.CanChangeLayoutLive ? "on" : "off";
 
     private void UpdateBitrateChart(BitrateScale scale)
     {

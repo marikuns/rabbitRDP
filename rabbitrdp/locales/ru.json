@@ -144,7 +144,6 @@
     "settings.windowTitle": "RabbitRDP — настройки",
     "settings.windowTitleWithProfile": "RabbitRDP — настройки: {0}",
     "settings.header": "Настройки",
-    "settings.applyReconnect": "Применить и переподключиться",
     "settings.section.connection": "Подключение",
     "settings.section.monitors": "Мониторы",
     "settings.section.display": "Отображение",

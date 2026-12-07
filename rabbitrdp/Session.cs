@@ -36,6 +36,7 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     private static readonly Native.CertCb CertCbDelegate = OnCertificateChanged;
     private static readonly Native.CapabilitiesCb CapabilitiesCbDelegate = OnCapabilities;
     private static readonly Native.ClipboardTextCb ClipboardTextCbDelegate = OnClipboardText;
+    private static readonly Native.DisplayResultCb DisplayResultCbDelegate = OnDisplayResult;
 
     private static WpfSession? _current;
     private volatile bool _connected;
@@ -51,6 +52,7 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     private DispatcherTimer? _clipboardTimer;
     private string? _lastClipboardText;
     private bool _clipboardBusy;
+    private TaskCompletionSource<LiveLayoutResult>? _layoutRequest;
 
     public event Action<int, int>? DesktopResized;
     public event Action<int, string>? StateChanged; // state, info
@@ -69,6 +71,10 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     /// <summary>Live snapshot used by the window chrome to resolve icon states.</summary>
     public SessionCapabilityState CapabilityState =>
         new(Capabilities, _profileAudio, _profileMicrophone, _profileClipboard, _connected);
+
+    /// <summary>True when the session can change the monitor topology without reconnecting.</summary>
+    public bool CanChangeLayoutLive =>
+        _connected && (Capabilities & SessionCapabilities.DisplayControl) != 0;
 
     /// <summary>Latest network/graphics metrics; zeros when not connected.</summary>
     public ConnectionMetrics GetMetrics()
@@ -154,6 +160,8 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
             OnCertificateChanged = CertCbDelegate,
             OnCapabilities = CapabilitiesCbDelegate,
             OnClipboardText = ClipboardTextCbDelegate,
+            EnableLiveLayout = 1,
+            OnDisplayResult = DisplayResultCbDelegate,
         };
         Marshal.Copy(mons, 0, cfg.Monitors, mons.Length);
 
@@ -177,10 +185,83 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
             return;
         StopClipboardSync();
         _started = false;
+        CancelLayoutRequest();
         CertificatePrompt.Cancel();
         Native.srdp_stop();
         Interlocked.Exchange(ref _capabilities, 0);
         _current = null;
+    }
+
+    /// <summary>
+    /// Asks the server to adopt a new monitor layout without reconnecting.
+    /// Returns <see cref="LiveLayoutResult.Unsupported"/> when the session
+    /// cannot do it; the caller is expected to fall back to a full restart.
+    /// </summary>
+    public async Task<LiveLayoutResult> ApplyLayoutAsync(IReadOnlyList<MonitorLayout> monitors,
+                                                         TimeSpan timeout)
+    {
+        if (!CanChangeLayoutLive)
+            return LiveLayoutResult.Unsupported;
+        if (monitors.Count == 0 || monitors.Count > LiveLayout.MaxMonitors)
+            return LiveLayoutResult.Rejected;
+        if (!LiveLayout.IsValid(monitors, out _))
+            return LiveLayoutResult.Rejected;
+
+        var previous = Volatile.Read(ref _layoutRequest);
+        if (previous is not null)
+            return LiveLayoutResult.Busy;
+
+        var request = new TaskCompletionSource<LiveLayoutResult>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        if (Interlocked.CompareExchange(ref _layoutRequest, request, null) is not null)
+            return LiveLayoutResult.Busy;
+
+        var data = LiveLayout.ToNative(monitors);
+        var handle = Marshal.AllocHGlobal(data.Length * sizeof(int));
+        try
+        {
+            Marshal.Copy(data, 0, handle, data.Length);
+            var rc = Native.srdp_set_monitors(handle, monitors.Count);
+            if (rc == Native.ErrUnsupported)
+            {
+                Interlocked.CompareExchange(ref _layoutRequest, null, request);
+                return LiveLayoutResult.Unsupported;
+            }
+            if (rc == Native.ErrBusy)
+            {
+                Interlocked.CompareExchange(ref _layoutRequest, null, request);
+                return LiveLayoutResult.Busy;
+            }
+            if (rc != Native.Ok)
+            {
+                Interlocked.CompareExchange(ref _layoutRequest, null, request);
+                Log.WriteRaw("WARN", $"live layout: queue rejected (rc={rc})");
+                return LiveLayoutResult.Rejected;
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(handle);
+        }
+
+        try
+        {
+            return await request.Task.WaitAsync(timeout).ConfigureAwait(true);
+        }
+        catch (TimeoutException)
+        {
+            Interlocked.CompareExchange(ref _layoutRequest, null, request);
+            Native.srdp_set_monitors(nint.Zero, 0);
+            Log.WriteRaw("WARN",
+                $"live layout: no result after {timeout.TotalMilliseconds:F0} ms");
+            return LiveLayoutResult.Rejected;
+        }
+    }
+
+    private void CancelLayoutRequest()
+    {
+        var request = Interlocked.Exchange(ref _layoutRequest, null);
+        request?.TrySetResult(LiveLayoutResult.Unsupported);
     }
 
     /// <summary>
@@ -413,6 +494,37 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
         {
             Log.WriteRaw("ERROR", $"OnClipboardText failed: {ex.Message}");
         }
+    }
+
+    private static void OnDisplayResult(nint user, int result, int width, int height)
+    {
+        try
+        {
+            var session = _current;
+            session?.CompleteLayoutRequest(result, width, height);
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"OnDisplayResult failed: {ex.Message}");
+        }
+    }
+
+    private void CompleteLayoutRequest(int result, int width, int height)
+    {
+        var request = Interlocked.Exchange(ref _layoutRequest, null);
+        if (request is null)
+            return;
+
+        var mapped = result switch
+        {
+            Native.Ok => LiveLayoutResult.Applied,
+            Native.ErrUnsupported => LiveLayoutResult.Unsupported,
+            Native.ErrBusy => LiveLayoutResult.Busy,
+            _ => LiveLayoutResult.Rejected,
+        };
+        Log.WriteRaw(mapped == LiveLayoutResult.Applied ? "INFO" : "WARN",
+            $"live layout: result={mapped} rc={result} desktop={width}x{height}");
+        request.TrySetResult(mapped);
     }
 
     /// <summary>Advertises local clipboard text to the session (UTF-16LE on the wire).</summary>

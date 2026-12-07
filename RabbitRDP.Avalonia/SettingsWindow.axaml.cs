@@ -1074,13 +1074,22 @@ public sealed partial class SettingsWindow : Window
             return;
         }
 
+        var previous = _controller.Config;
+        var requiresReconnect = ConfigLoader.RequiresReconnect(previous, cfg);
         _controller.ApplyProfile(cfg, _isActive);
         Log.WriteRaw("INFO", _isActive
-            ? "settings: apply & reconnect requested"
+            ? (requiresReconnect
+                ? "settings: apply & reconnect requested"
+                : "settings: apply with live layout")
             : "settings: inactive profile saved");
         Close();
-        if (_isActive)
+        if (!_isActive)
+            return;
+
+        if (requiresReconnect)
             _controller.Reconnect(cfg);
+        else
+            _ = _controller.ApplyLayoutOrReconnectAsync(cfg, "settings");
     }
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();

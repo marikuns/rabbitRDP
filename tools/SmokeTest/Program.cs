@@ -8,7 +8,8 @@ if (args.Length < 1)
 {
     Console.WriteLine("usage: SmokeTest <host> [port] [user] [password] [seconds]");
     Console.WriteLine("       password may be supplied through SRDP_PASSWORD");
-    Console.WriteLine("       SRDP_LOG=0..5 sets the log level, SRDP_AUDIO=1 enables sound");
+    Console.WriteLine("       SRDP_LOG=0..5 sets the log level, SRDP_AUDIO=1 enables sound,");
+    Console.WriteLine("       SRDP_LAYOUT=1 switches to a two-monitor layout once connected");
     return 2;
 }
 
@@ -21,6 +22,9 @@ var pass = args.Length > 3 && args[3].Length > 0
 var seconds = args.Length > 4 ? int.Parse(args[4]) : 20;
 var logLevel = int.TryParse(Environment.GetEnvironmentVariable("SRDP_LOG"), out var level) ? level : 2;
 var audio = Environment.GetEnvironmentVariable("SRDP_AUDIO") == "1";
+var layoutRequested = Environment.GetEnvironmentVariable("SRDP_LAYOUT") == "1";
+var lastState = 0;
+var layoutSent = false;
 
 var monitors = new[] { 0, 0, 1920, 1080, 1, 0 };
 var handle = GCHandle.Alloc(monitors, GCHandleType.Pinned);
@@ -28,12 +32,18 @@ var handle = GCHandle.Alloc(monitors, GCHandleType.Pinned);
 Native.FrameCb frame = (_, buffer, stride, x, y, w, h) =>
     Console.WriteLine($"[frame] {w}x{h} at {x},{y} stride={stride}");
 Native.SizeCb size = (_, w, h) => Console.WriteLine($"[size] {w}x{h}");
-Native.StateCb state = (_, s, info) => Console.WriteLine($"[state] {s} {info}");
+Native.StateCb state = (_, s, info) =>
+{
+    lastState = s;
+    Console.WriteLine($"[state] {s} {info}");
+};
 Native.LogCb log = (_, level, msg) => Console.WriteLine($"[log:{level}] {msg}");
 Native.CapabilitiesCb capabilities = (_, caps) =>
     Console.WriteLine($"[caps] 0x{caps:X} ({caps})");
 Native.ClipboardTextCb clipText = (_, data, bytes) =>
     Console.WriteLine($"[clip] remote text: {bytes} bytes");
+Native.DisplayResultCb display = (_, result, w, h) =>
+    Console.WriteLine($"[display] result={result} desktop={w}x{h}");
 
 var cfg = new Native.SrdpConfig
 {
@@ -58,6 +68,8 @@ var cfg = new Native.SrdpConfig
     OnLog = log,
     OnCapabilities = capabilities,
     OnClipboardText = clipText,
+    EnableLiveLayout = 1,
+    OnDisplayResult = display,
 };
 
 Console.WriteLine($"connecting to {host}:{port} as '{user}'...");
@@ -88,6 +100,23 @@ while (DateTime.UtcNow < deadline)
             Console.WriteLine($"[metrics] rtt={metrics.RttMs}ms rx={metrics.BytesReceived} " +
                               $"gfx={metrics.BytesGraphics} tx={metrics.BytesSent} " +
                               $"frames={metrics.FramesTotal} udp={metrics.UdpActive}");
+    }
+
+    if (layoutRequested && !layoutSent && lastState == 2 &&
+        (Native.srdp_capabilities() & (int)SessionCapabilities.DisplayControl) != 0)
+    {
+        var two = new[] { 0, 0, 1920, 1080, 1, 0, 1920, 0, 1920, 1080, 0, 1 };
+        var twoHandle = GCHandle.Alloc(two, GCHandleType.Pinned);
+        try
+        {
+            var setRc = Native.srdp_set_monitors(twoHandle.AddrOfPinnedObject(), 2);
+            Console.WriteLine($"[display] srdp_set_monitors -> {setRc}");
+        }
+        finally
+        {
+            twoHandle.Free();
+        }
+        layoutSent = true;
     }
 }
 

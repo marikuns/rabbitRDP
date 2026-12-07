@@ -28,7 +28,7 @@ There are two clients over the same core and native engine: the original WPF cli
 | | |
 |---|---|
 | 🖥 **A window per monitor** | One RDP session, a separate window for every remote screen. Its own title bar with drag, ⛶ and ✕, edge resizing, F11 — fullscreen just that window. |
-| 🧩 **Monitor layout** | Mirrors the local monitors by default; or assemble it with the mouse on a canvas — edges snap magnetically, the preview updates live. |
+| 🧩 **Monitor layout** | Mirrors the local monitors by default; or assemble it with the mouse on a canvas — edges snap magnetically, the preview updates live. Dock/undock and "Apply" update the remote topology without reconnecting when the server supports it. |
 | ⚡ **GFX and H.264** | AVC444/AVC420/progressive, frame ack, 60 FPS. Quality profiles `LAN` / `Internet` / `Weak link` / `Custom`. |
 | 🖱 **Real input** | Mouse and keyboard are remapped into shared desktop coordinates: dragging between windows, Win, Alt+Tab, remote cursors with hotspot and DPI. |
 | 🔐 **Passwords under lock** | AES-256-GCM with a master password that is never stored on disk. License keys are verified offline. |
@@ -235,8 +235,10 @@ profile named `user@host` — nothing is lost.
   "this is RDP": a thin border over the image and (optionally) a text badge in the corner.
   Applied live, without reconnecting.
 
-Changing `monitorsMode`/`customMonitors`/`audio`/credentials requires a reconnect —
-the settings window does it itself (the "Apply and reconnect" button).
+Changing `audio`/credentials or server-side quality settings requires a reconnect —
+the settings window does it itself when you press "Apply". Monitor layout changes are
+applied live when the server supports display control ([MS-RDPEDISP]); otherwise
+"Apply" falls back to a full reconnect.
 
 </details>
 
@@ -377,9 +379,11 @@ then `mstsc` reconnects to it instead of creating a new one.
 <details>
 <summary><b>Limitations</b></summary>
 
-- Monitor layout, audio, credentials and server-side quality settings (color, GFX,
-  effects) change only on reconnect (protocol); the settings window does it itself.
-  FPS and scaling quality are applied live.
+- Audio, credentials and server-side quality settings (color, GFX, effects) change
+  only on reconnect (protocol); the settings window does it itself.
+  Monitor layout, FPS and scaling quality are applied live.
+- Live monitor topology needs a server that supports display control
+  ([MS-RDPEDISP], Windows 8+); otherwise the client reconnects automatically.
 - One session instance per process.
 - The remote desktop receives the monitor layout from the config (the server adjusts the
   session resolution to the declared virtual monitors).

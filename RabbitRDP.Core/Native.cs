@@ -44,6 +44,14 @@ public static class Native
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void ClipboardTextCb(nint user, nint utf16, int bytes);
 
+    /// <summary>
+    /// Called on the RDP thread after a layout request was processed. The result
+    /// is <see cref="Native.Ok"/> or a negative error code; width/height are the
+    /// current remote desktop size (0 when unknown).
+    /// </summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void DisplayResultCb(nint user, int result, int width, int height);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct SrdpMetrics
     {
@@ -97,6 +105,10 @@ public static class Native
         [MarshalAs(UnmanagedType.FunctionPtr)] public CapabilitiesCb? OnCapabilities;
         // optional: remote clipboard text arrived; null = ignore
         [MarshalAs(UnmanagedType.FunctionPtr)] public ClipboardTextCb? OnClipboardText;
+        // 1 = allow display layout changes without reconnecting (0 = disabled)
+        public int EnableLiveLayout;
+        // optional: result of srdp_set_monitors(); null = ignore
+        [MarshalAs(UnmanagedType.FunctionPtr)] public DisplayResultCb? OnDisplayResult;
     }
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -110,6 +122,10 @@ public static class Native
 
     public const int Ok = 0;
     public const int ErrBusy = -1;
+    public const int ErrParam = -2;
+    public const int ErrAlloc = -3;
+    public const int ErrUnsupported = -4;
+    public const int ErrDisplay = -5;
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern void srdp_mouse(ushort flags, ushort x, ushort y);
@@ -131,6 +147,14 @@ public static class Native
     /// <summary>Replaces the local clipboard text advertised to the session.</summary>
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern void srdp_clipboard_set_text(nint utf16, int bytes);
+
+    /// <summary>
+    /// Queues a new monitor layout for the running session. <paramref name="monitors"/>
+    /// points at <paramref name="monitorCount"/> × 6 int32: x, y, w, h, primary,
+    /// origScreen. The final send result arrives through <see cref="DisplayResultCb"/>.
+    /// </summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int srdp_set_monitors(nint monitors, int monitorCount);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern void srdp_request_dump([MarshalAs(UnmanagedType.LPStr)] string path);

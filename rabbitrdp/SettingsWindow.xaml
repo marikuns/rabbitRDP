@@ -46,7 +46,7 @@
                             Margin="0,0,6,0" IsCancel="True" Click="Cancel_Click" />
                     <Button Content="{local:Loc common.save}" Style="{StaticResource SecondaryButton}" Width="112"
                             Margin="0,0,8,0" Click="Save_Click" />
-                    <Button Content="{local:Loc settings.applyReconnect}" Style="{StaticResource PrimaryButton}"
+                    <Button Content="{local:Loc common.apply}" Style="{StaticResource PrimaryButton}"
                             Width="240" Click="Apply_Click" />
                 </StackPanel>
             </Grid>

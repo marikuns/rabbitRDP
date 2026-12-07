@@ -1175,12 +1175,21 @@ internal sealed partial class SettingsWindow : Window
         }
 
         var active = IsTargetActive;
+        var previous = _controller.Config;
+        var requiresReconnect = ConfigLoader.RequiresReconnect(previous, cfg);
         _controller.ApplyProfile(cfg, active);
         Log.WriteRaw("INFO", active
-            ? "settings: apply & reconnect requested"
+            ? (requiresReconnect
+                ? "settings: apply & reconnect requested"
+                : "settings: apply with live layout")
             : "settings: inactive profile saved");
         Close();
-        if (active)
+        if (!active)
+            return;
+
+        if (requiresReconnect)
             _controller.Reconnect(cfg);
+        else
+            _ = _controller.ApplyLayoutOrReconnectAsync(cfg, "settings");
     }
 }

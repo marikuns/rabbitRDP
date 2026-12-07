@@ -26,7 +26,11 @@ extern "C"
 		SRDP_OK = 0,
 		SRDP_ERR_BUSY = -1,
 		SRDP_ERR_PARAM = -2,
-		SRDP_ERR_ALLOC = -3
+		SRDP_ERR_ALLOC = -3,
+		/* the server or the current session does not support the request */
+		SRDP_ERR_UNSUPPORTED = -4,
+		/* the request was accepted but the channel failed to send it */
+		SRDP_ERR_DISPLAY = -5
 	};
 
 	enum
@@ -46,7 +50,9 @@ extern "C"
 		SRDP_CAP_CLIPBOARD = 1 << 2,
 		SRDP_CAP_PRINTERS = 1 << 3,
 		/* set after the first successful clipboard data exchange */
-		SRDP_CAP_CLIPBOARD_VERIFIED = 1 << 4
+		SRDP_CAP_CLIPBOARD_VERIFIED = 1 << 4,
+		/* display control channel is connected and the server sent its caps */
+		SRDP_CAP_DISPLAY_CONTROL = 1 << 5
 	};
 
 	/* callbacks */
@@ -77,6 +83,12 @@ extern "C"
 	/* Called on the RDP thread when clipboard text arrives from the server.
 	 * utf16 points at UTF-16LE bytes and is valid only during the callback. */
 	typedef void (*srdp_clipboard_text_cb)(void* user, const uint8_t* utf16, int32_t bytes);
+
+	/* Called on the RDP thread after a srdp_set_monitors() request has been
+	 * processed. result is SRDP_OK or a negative SRDP_ERR_* code; width and
+	 * height describe the current remote desktop size (0 when unknown). */
+	typedef void (*srdp_display_result_cb)(void* user, int32_t result, int32_t width,
+	                                       int32_t height);
 
 	/* Snapshot of the current session's network/graphics metrics. */
 	typedef struct
@@ -137,6 +149,10 @@ extern "C"
 		srdp_capabilities_cb on_capabilities;
 		/* optional: remote clipboard text arrived (may be NULL) */
 		srdp_clipboard_text_cb on_clipboard_text;
+		/* 1 default: allow display layout changes without reconnecting */
+		int32_t enable_live_layout;
+		/* optional: result of srdp_set_monitors() (may be NULL) */
+		srdp_display_result_cb on_display_result;
 	} srdp_config;
 
 	/* Start (only one session per process). Returns SRDP_OK or negative error. */
@@ -167,6 +183,16 @@ extern "C"
 	/* Replace the local text advertised to the session. utf16 is UTF-16LE;
 	 * NULL/0 clears the local clipboard. Safe to call from another thread. */
 	SRDP_API void srdp_clipboard_set_text(const uint8_t* utf16, int32_t bytes);
+
+	/* Request a new monitor layout for the running session. monitors is
+	 * monitor_count * 6 int32: x, y, width, height, isPrimary, origScreen.
+	 * monitor_count == 0 cancels a queued layout that was not sent yet.
+	 * The request is queued and sent on the RDP thread. Returns SRDP_OK when
+	 * queued, SRDP_ERR_BUSY when the session is not connected, SRDP_ERR_PARAM
+	 * for invalid input and SRDP_ERR_UNSUPPORTED when the display control
+	 * channel is not available. The final send result is reported through
+	 * on_display_result. Safe to call from another thread. */
+	SRDP_API int srdp_set_monitors(const int32_t* monitors, int32_t monitor_count);
 
 	/* request a raw BGRA framebuffer dump (written on the next frame) */
 	SRDP_API void srdp_request_dump(const char* path);

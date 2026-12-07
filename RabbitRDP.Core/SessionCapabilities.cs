@@ -14,6 +14,8 @@ public enum SessionCapabilities
     Printers = 1 << 3,
     /// <summary>At least one clipboard text exchange succeeded in this session.</summary>
     ClipboardVerified = 1 << 4,
+    /// <summary>The display control channel is up and the server sent its caps.</summary>
+    DisplayControl = 1 << 5,
 }
 
 /// <summary>Why a capability is or is not usable in the current session.</summary>
@@ -56,6 +58,9 @@ public readonly record struct SessionCapabilityState(
             SessionCapabilities.AudioPlayback => AudioEnabled,
             SessionCapabilities.AudioCapture => MicrophoneEnabled,
             SessionCapabilities.Clipboard => ClipboardEnabled,
+            // display control has no profile switch: it is used whenever the
+            // server negotiates the channel and caps.
+            SessionCapabilities.DisplayControl => true,
             _ => false,
         };
 
