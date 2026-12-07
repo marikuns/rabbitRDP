@@ -363,7 +363,13 @@ public sealed class AppController
         var profileName = ConfigLoader.DisplayName(cfg);
         var borderColor = ConfigLoader.ParseColor(cfg.BorderColor, RgbColor.FromArgb(0xFFFF3B30));
         var quality = QualitySettings.FromProfile(cfg);
-        var monitors = Monitors;
+
+        // At startup the controller is created before any window exists, so the
+        // initial ConfigLoader.Load() has no local screens and resolves "auto"
+        // to the 1280x720 fallback. Re-resolve once a window is available; this
+        // also keeps custom layouts untouched.
+        var monitors = ConfigLoader.ResolveLayout(cfg, CaptureLocalScreens());
+        Monitors = monitors;
 
         Session = new RdpSession();
         Session.LogReceived += (level, message) => Log.Write(level, message);
