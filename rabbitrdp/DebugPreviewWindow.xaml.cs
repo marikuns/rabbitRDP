@@ -10,7 +10,7 @@ namespace RabbitRDP;
 
 /// <summary>
 /// Debug window: thumbnail of the whole incoming desktop with the monitor
-/// layout overlay and live counters. F12 toggles it, F9 dumps a PNG.
+/// layout overlay and live counters. Ctrl+Shift+F12 toggles it, F9 dumps a PNG.
 /// </summary>
 internal sealed partial class DebugPreviewWindow : Window
 {

@@ -14,6 +14,12 @@
     { "id": "reconnect", "visible": true },
     { "id": "disconnect", "visible": true }
   ],
+  "hotkeys": {
+    "toggleControlBar": "Ctrl+F10",
+    "toggleFullscreen": "Ctrl+F11",
+    "minimizeWindow": "Ctrl+F12",
+    "toggleDebugPreview": "Ctrl+Shift+F12"
+  },
   "connections": [
     {
       "name": "My server",

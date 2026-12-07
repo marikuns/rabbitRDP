@@ -12,6 +12,8 @@ internal partial class GlobalSettingsWindow : Window
 {
     private readonly WpfAppController _controller;
     private readonly List<ControlBarButtonState> _buttons;
+    private readonly Dictionary<string, string> _hotkeys;
+    private string? _capturingHotkey;
 
     private ControlBarButtonState? _dragState;
     private Point _dragStart;
@@ -25,7 +27,10 @@ internal partial class GlobalSettingsWindow : Window
         AutoConnectCheck.IsChecked = controller.Root.AutoConnectLast;
         DebugPreviewCheck.IsChecked = controller.Root.DebugPreview;
         _buttons = ControlBarButtonCatalog.Normalize(controller.Root.ControlBarButtons);
+        _hotkeys = HotkeyCatalog.Normalize(controller.Root.Hotkeys);
         BuildButtonRows();
+        BuildHotkeyRows();
+        SelectTab(GeneralTabButton);
     }
 
     private sealed record LanguageChoice(string Code, string Name);
@@ -295,12 +300,204 @@ internal partial class GlobalSettingsWindow : Window
         BuildButtonRows();
     }
 
+    // ------------------------------------------------------------------
+    // tabs
+
+    private void GeneralTab_Click(object sender, RoutedEventArgs e) => SelectTab(GeneralTabButton);
+
+    private void ButtonsTab_Click(object sender, RoutedEventArgs e) => SelectTab(ButtonsTabButton);
+
+    private void HotkeysTab_Click(object sender, RoutedEventArgs e) => SelectTab(HotkeysTabButton);
+
+    private void SelectTab(Button active)
+    {
+        var tabs = new (Button Button, ScrollViewer Panel)[]
+        {
+            (GeneralTabButton, GeneralPanel),
+            (ButtonsTabButton, ButtonsPanel),
+            (HotkeysTabButton, HotkeysPanel),
+        };
+
+        foreach (var (button, panel) in tabs)
+        {
+            var isActive = ReferenceEquals(button, active);
+            panel.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
+            button.Style = (Style)FindResource(isActive ? "SecondaryButton" : "GhostButton");
+            button.Foreground = (Brush)FindResource(isActive ? "AccentText" : "Muted");
+            button.Background = (Brush)FindResource(isActive ? "Accent" : "Transparent");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // hotkeys
+
+    private void BuildHotkeyRows()
+    {
+        HotkeysList.Children.Clear();
+        SetHotkeyStatus("");
+
+        foreach (var definition in HotkeyCatalog.All)
+        {
+            var actionId = definition.Id;
+            var capturing = string.Equals(_capturingHotkey, actionId, StringComparison.OrdinalIgnoreCase);
+
+            var row = new Border
+            {
+                Background = Brushes.Transparent,
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(4, 3, 4, 3),
+            };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var label = new TextBlock
+            {
+                Text = Loc.T(definition.LabelKey),
+                Foreground = (Brush)FindResource("Text"),
+                FontSize = 12.5,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(label, 0);
+            grid.Children.Add(label);
+
+            var gestureBorder = new Border
+            {
+                Background = (Brush)FindResource("Surface2"),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = capturing
+                        ? Loc.T("global.hotkeys.capture")
+                        : _hotkeys.TryGetValue(actionId, out var value) ? value : definition.Default,
+                    Foreground = (Brush)FindResource(capturing ? "Accent" : "Text"),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 12,
+                },
+            };
+            Grid.SetColumn(gestureBorder, 1);
+            grid.Children.Add(gestureBorder);
+
+            var change = TextButton(capturing
+                ? Loc.T("global.hotkeys.cancel")
+                : Loc.T("global.hotkeys.change"));
+            change.Click += (_, _) =>
+            {
+                _capturingHotkey = capturing ? null : actionId;
+                BuildHotkeyRows();
+                Focus();
+            };
+            Grid.SetColumn(change, 2);
+            grid.Children.Add(change);
+
+            var reset = TextButton(Loc.T("global.hotkeys.reset"), secondary: false);
+            reset.IsEnabled = !capturing;
+            reset.Click += (_, _) =>
+            {
+                _hotkeys[actionId] = definition.Default;
+                if (string.Equals(_capturingHotkey, actionId, StringComparison.OrdinalIgnoreCase))
+                    _capturingHotkey = null;
+                BuildHotkeyRows();
+            };
+            Grid.SetColumn(reset, 3);
+            grid.Children.Add(reset);
+
+            row.Child = grid;
+            HotkeysList.Children.Add(row);
+        }
+    }
+
+    private Button TextButton(string text, bool secondary = true) => new()
+    {
+        Content = text,
+        Height = 26,
+        MinWidth = 30,
+        Padding = new Thickness(10, 0, 10, 0),
+        Margin = new Thickness(6, 0, 0, 0),
+        FontSize = 11.5,
+        Focusable = false,
+        Style = (Style)FindResource(secondary ? "SecondaryButton" : "GhostButton"),
+    };
+
+    private void ResetHotkeys_Click(object sender, RoutedEventArgs e)
+    {
+        var defaults = HotkeyCatalog.CreateDefaults();
+        foreach (var pair in defaults)
+            _hotkeys[pair.Key] = pair.Value;
+        _capturingHotkey = null;
+        BuildHotkeyRows();
+    }
+
+    private void SetHotkeyStatus(string text) => HotkeyStatus.Text = text;
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (_capturingHotkey is null)
+        {
+            base.OnPreviewKeyDown(e);
+            return;
+        }
+
+        e.Handled = true;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        if (key == Key.Escape)
+        {
+            _capturingHotkey = null;
+            BuildHotkeyRows();
+            return;
+        }
+
+        if (key is Key.None or Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+            return;
+
+        var gesture = new HotkeyGesture(
+            (Keyboard.Modifiers & ModifierKeys.Control) != 0,
+            (Keyboard.Modifiers & ModifierKeys.Alt) != 0,
+            (Keyboard.Modifiers & ModifierKeys.Shift) != 0,
+            (Keyboard.Modifiers & ModifierKeys.Windows) != 0,
+            KeyInterop.VirtualKeyFromKey(key));
+
+        if (!gesture.IsValid)
+        {
+            SetHotkeyStatus(Loc.T("global.hotkeys.invalid"));
+            return;
+        }
+
+        var actionId = _capturingHotkey;
+        var text = gesture.Format();
+        var conflict = _hotkeys.FirstOrDefault(pair =>
+            !string.Equals(pair.Key, actionId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(pair.Value, text, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrEmpty(conflict.Key))
+        {
+            var definition = HotkeyCatalog.Find(conflict.Key);
+            SetHotkeyStatus(string.Format(
+                Loc.T("global.hotkeys.conflict"),
+                Loc.T(definition?.LabelKey ?? conflict.Key)));
+            return;
+        }
+
+        _hotkeys[actionId] = text;
+        _capturingHotkey = null;
+        BuildHotkeyRows();
+    }
+
     private void Save_Click(object sender, RoutedEventArgs e)
     {
         _controller.Root.AutoConnectLast = AutoConnectCheck.IsChecked == true;
         _controller.Root.Language = (LanguageCombo.SelectedItem as LanguageChoice)?.Code ?? "";
         _controller.ApplyDebugPreview(DebugPreviewCheck.IsChecked == true);
         _controller.Root.ControlBarButtons = ControlBarButtonCatalog.Normalize(_buttons);
+        _controller.Root.Hotkeys = HotkeyCatalog.Normalize(_hotkeys);
         _controller.ApplyControlBarButtons();
         _controller.SaveRoot();
         Loc.SetLanguage(_controller.Root.Language);

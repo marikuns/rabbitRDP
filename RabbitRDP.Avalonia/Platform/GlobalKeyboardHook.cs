@@ -23,6 +23,8 @@ internal static class GlobalKeyboardHook
 
     public static bool ControlDown => WindowsPart.ControlDown;
     public static bool AltDown => WindowsPart.AltDown;
+    public static bool ShiftDown => WindowsPart.ShiftDown;
+    public static bool WinDown => WindowsPart.WinDown;
 
     public static void Install()
     {
@@ -134,6 +136,12 @@ internal static class GlobalKeyboardHook
         public static bool AltDown =>
             Modifiers.Contains(0x12) || Modifiers.Contains(0xA4) || Modifiers.Contains(0xA5);
 
+        public static bool ShiftDown =>
+            Modifiers.Contains(0x10) || Modifiers.Contains(0xA0) || Modifiers.Contains(0xA1);
+
+        public static bool WinDown =>
+            Modifiers.Contains(0x5B) || Modifiers.Contains(0x5C);
+
         public static void Install()
         {
             if (_hook != nint.Zero)
@@ -172,7 +180,8 @@ internal static class GlobalKeyboardHook
             var ctrl = ControlDown;
             var alt = AltDown;
             return target.HandleKey(info.VkCode, (ushort)info.ScanCode,
-                                    (info.Flags & LLKHF_EXTENDED) != 0, down, ctrl, alt)
+                                    (info.Flags & LLKHF_EXTENDED) != 0, down,
+                                    ctrl, alt, ShiftDown, WinDown)
                 ? 1
                 : CallNextHookEx(_hook, nCode, wParam, lParam);
         }

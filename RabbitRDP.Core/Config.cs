@@ -138,12 +138,14 @@ public sealed class AppConfig
     public string LastConnectionId { get; set; } = "";
     /// <summary>Global: connect to LastConnection on startup instead of opening the manager.</summary>
     public bool AutoConnectLast { get; set; }
-    /// <summary>Global: show the debug preview window (thumbnail of the whole frame, Ctrl+F12).</summary>
+    /// <summary>Global: show the debug preview window (thumbnail of the whole frame, Ctrl+Shift+F12).</summary>
     public bool DebugPreview { get; set; }
     /// <summary>Global UI language code (e.g. "en", "ru"); empty = system auto selection.</summary>
     public string Language { get; set; } = "";
     /// <summary>Global: ordered control-bar buttons with visibility (absent = defaults).</summary>
     public List<ControlBarButtonState>? ControlBarButtons { get; set; }
+    /// <summary>Global: action id -> key gesture (absent = defaults from <see cref="HotkeyCatalog"/>).</summary>
+    public Dictionary<string, string>? Hotkeys { get; set; }
     /// <summary>Master-password KDF parameters and verifier (no secrets).</summary>
     public VaultConfig? Vault { get; set; }
     public List<ConnectionProfile> Connections { get; set; } = new();
@@ -273,6 +275,9 @@ public static class ConfigLoader
         // global control-bar buttons: fill defaults, drop unknown/duplicates, force mandatory
         root.ControlBarButtons = ControlBarButtonCatalog.Normalize(root.ControlBarButtons);
 
+        // global hotkeys: known actions only, defaults for invalid or missing gestures
+        root.Hotkeys = HotkeyCatalog.Normalize(root.Hotkeys);
+
         // stable ids: legacy configs get one, duplicate ids are regenerated
         var usedIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var profile in root.Connections)
@@ -308,6 +313,7 @@ public static class ConfigLoader
     public static void Save(string path, AppConfig root)
     {
         root.ControlBarButtons = ControlBarButtonCatalog.Normalize(root.ControlBarButtons);
+        root.Hotkeys = HotkeyCatalog.Normalize(root.Hotkeys);
         SyncVault(root);
         var json = JsonSerializer.Serialize(root, WriteOptions);
         File.WriteAllText(path, json);

@@ -23,18 +23,34 @@
     "tray.exit": "Exit",
 
     "global.title": "Global settings",
+    "global.tab.general": "General",
+    "global.tab.buttons": "Panel buttons",
+    "global.tab.hotkeys": "Hotkeys",
     "global.languageTitle": "Interface language",
     "global.languageHint": "System uses Russian on Russian-language systems and English everywhere else. The language change applies immediately.",
     "global.languageAuto": "System (auto)",
     "global.autoConnect": "Automatically connect to the last machine on startup",
     "global.autoConnectHint": "Off: the app starts in the connections window and you choose a machine manually. On: it connects right away to the machine marked as last used.",
-    "global.debugPreview": "Show the debug window (whole-frame thumbnail, Ctrl+F12)",
+    "global.debugPreview": "Show the debug window (whole-frame thumbnail, Ctrl+Shift+F12)",
     "global.debugPreviewHint": "The debug window shows a thumbnail of the whole remote frame, the monitor layout and counters. This setting is shared by all connections and applies without reconnecting.",
     "global.buttonsTitle": "Control bar buttons",
     "global.buttonsHint": "Mark the buttons you want to see and set their order. Minimize and Close are always visible — only their order can be changed.",
     "global.buttons.dragHint": "Drag to reorder",
     "global.buttons.alwaysVisibleHint": "Always visible; only the order can be changed",
     "global.buttons.showHint": "Show this button on the control bar",
+    "global.hotkeysTitle": "Hotkeys",
+    "global.hotkeysHint": "Shortcuts work while a RabbitRDP monitor window is active. Press Change and type a combination; Esc cancels capture.",
+    "global.hotkeys.capture": "Press a combination…",
+    "global.hotkeys.change": "Change",
+    "global.hotkeys.cancel": "Cancel",
+    "global.hotkeys.reset": "Reset",
+    "global.hotkeys.resetAll": "Reset all",
+    "global.hotkeys.invalid": "Use an F-key, or a letter/digit together with Ctrl, Alt or Win.",
+    "global.hotkeys.conflict": "This combination is already used by: {0}",
+    "hotkey.toggleControlBar": "Control bar",
+    "hotkey.toggleFullscreen": "Fullscreen current window",
+    "hotkey.minimizeWindow": "Minimize current window",
+    "hotkey.toggleDebugPreview": "Debug window",
 
     "connections.windowTitle": "RabbitRDP — connections",
     "connections.header": "Connections",
@@ -322,6 +338,6 @@
     "controller.layoutTooLarge": "The {0}×{1} layout exceeds the supported maximum ({2}×{3}). The monitor size was not changed.",
     "controller.resizeReconnectMessage": "Monitor {0} is now {1}×{2} — matching the window's visible area.\n\nA new session is required to apply this. Reconnect now?",
 
-    "debug.title": "RabbitRDP — debug preview (Ctrl+F12 — hide, F9 — dump PNG)"
+    "debug.title": "RabbitRDP — debug preview (Ctrl+Shift+F12 — hide, F9 — dump PNG)"
   }
 }

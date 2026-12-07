@@ -139,7 +139,8 @@ will follow after the feature-parity pass.
 | Control bar | `Ctrl+F10` or hover the top edge of a window |
 | Fullscreen one window | `F11`, `Ctrl+F11` or ⛶ in the title bar |
 | Fullscreen all windows | Control bar → ⛶ |
-| Debug window (frame preview) | `Ctrl+F12` |
+| Minimize the current window | `Ctrl+F12` |
+| Debug window (frame preview) | `Ctrl+Shift+F12` |
 | Desktop snapshot (into the preview) | `F9` → `logs\frame-*.png` |
 | `Ctrl+Alt+Del` into the session | `Ctrl+Alt+End` |
 | Win, Alt+Tab and system shortcuts | Sent to the session while a monitor window is active (Windows/X11) |
@@ -147,6 +148,9 @@ will follow after the feature-parity pass.
 | Close the local window | `Alt+F4` or ✕ |
 | Reconnect | Control bar → ↻ (soft reconnect, the layout is preserved) |
 | Always on top | 📌 on the control bar, remembered per window |
+
+The panel, fullscreen, minimize and debug-preview hotkeys can be changed in
+Global settings → Hotkeys; they work while a monitor window is active.
 
 ## Configuration
 
@@ -187,8 +191,8 @@ automatically when auto-connect is enabled; otherwise the connection manager ope
 }
 ```
 
-`autoConnectLast`, `debugPreview`, `language` and `controlBarButtons` are application-wide
-settings, not profile fields; they are changed in "Global settings".
+`autoConnectLast`, `debugPreview`, `language`, `controlBarButtons` and `hotkeys` are
+application-wide settings, not profile fields; they are changed in "Global settings".
 `language` is the UI language code (`"en"`, `"ru"`); an empty value means automatic:
 Russian on Russian systems, English everywhere else.
 `controlBarButtons` is an ordered list of control bar buttons:
@@ -212,6 +216,17 @@ Russian on Russian systems, English everywhere else.
 missing known `id`s are appended automatically. `panelAlwaysVisible` toggles a per-monitor
 mode that keeps the control bar expanded instead of auto-hiding; the state is stored in
 `windowLayouts[].panelAlwaysVisible`.
+
+`hotkeys` maps an action to a key combination (letters/digits need Ctrl, Alt or Win):
+
+```json
+"hotkeys": {
+  "toggleControlBar": "Ctrl+F10",
+  "toggleFullscreen": "Ctrl+F11",
+  "minimizeWindow": "Ctrl+F12",
+  "toggleDebugPreview": "Ctrl+Shift+F12"
+}
+```
 
 The old "flat" config (fields at the top level) is automatically converted into a single
 profile named `user@host` — nothing is lost.

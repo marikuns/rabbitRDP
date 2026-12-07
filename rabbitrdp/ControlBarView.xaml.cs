@@ -57,12 +57,7 @@ internal sealed partial class ControlBarView : UserControl
             Retract();
             _host?.ToggleFullscreen();
         };
-        MinimizeButton.Click += (_, _) =>
-        {
-            ShowTail();
-            if (_host is not null)
-                _host.WindowState = WindowState.Minimized;
-        };
+        MinimizeButton.Click += (_, _) => _host?.MinimizeWindow();
         AlwaysOnTopButton.Click += (_, _) =>
         {
             _host?.ToggleAlwaysOnTop();

@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -19,6 +20,8 @@ public sealed partial class GlobalSettingsWindow : Window
 {
     private readonly AppController _controller;
     private readonly List<ControlBarButtonState> _buttons;
+    private readonly Dictionary<string, string> _hotkeys;
+    private string? _capturingHotkey;
 
     /// <summary>Parameterless constructor for the XAML runtime loader.</summary>
     public GlobalSettingsWindow()
@@ -33,7 +36,10 @@ public sealed partial class GlobalSettingsWindow : Window
         AutoConnectCheck.IsChecked = controller.Root.AutoConnectLast;
         DebugPreviewCheck.IsChecked = controller.Root.DebugPreview;
         _buttons = ControlBarButtonCatalog.Normalize(controller.Root.ControlBarButtons);
+        _hotkeys = HotkeyCatalog.Normalize(controller.Root.Hotkeys);
         BuildButtonRows();
+        BuildHotkeyRows();
+        SelectTab(GeneralTabButton);
     }
 
     public static async Task ShowDialogAsync(AppController controller, Window? owner)
@@ -148,11 +154,213 @@ public sealed partial class GlobalSettingsWindow : Window
         BuildButtonRows();
     }
 
+    // ------------------------------------------------------------------
+    // tabs
+
+    private void GeneralTab_Click(object? sender, RoutedEventArgs e) => SelectTab(GeneralTabButton);
+
+    private void ButtonsTab_Click(object? sender, RoutedEventArgs e) => SelectTab(ButtonsTabButton);
+
+    private void HotkeysTab_Click(object? sender, RoutedEventArgs e) => SelectTab(HotkeysTabButton);
+
+    private void SelectTab(Button active)
+    {
+        var tabs = new (Button Button, ScrollViewer Panel)[]
+        {
+            (GeneralTabButton, GeneralPanel),
+            (ButtonsTabButton, ButtonsPanel),
+            (HotkeysTabButton, HotkeysPanel),
+        };
+
+        foreach (var (button, panel) in tabs)
+        {
+            var isActive = ReferenceEquals(button, active);
+            panel.IsVisible = isActive;
+            button.Theme = GetTheme(isActive ? "SecondaryButton" : "GhostButton");
+            button.Foreground = GetBrush(isActive ? "AccentText" : "Muted");
+            button.Background = isActive ? GetBrush("Accent") : Brushes.Transparent;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // hotkeys
+
+    private void BuildHotkeyRows()
+    {
+        HotkeysList.Children.Clear();
+        SetHotkeyStatus("");
+
+        foreach (var definition in HotkeyCatalog.All)
+        {
+            var actionId = definition.Id;
+            var capturing = string.Equals(_capturingHotkey, actionId, StringComparison.OrdinalIgnoreCase);
+
+            var grid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"),
+                Margin = new Thickness(0, 1, 0, 1),
+            };
+
+            var label = new TextBlock
+            {
+                Text = HotkeyLabel(actionId),
+                Foreground = GetBrush("Text"),
+                FontSize = 12.5,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(label, 0);
+            grid.Children.Add(label);
+
+            var gestureBorder = new Border
+            {
+                Background = GetBrush("Surface2"),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = capturing
+                        ? "Нажмите комбинацию…"
+                        : _hotkeys.TryGetValue(actionId, out var value) ? value : definition.Default,
+                    Foreground = GetBrush(capturing ? "Accent" : "Text"),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 12,
+                },
+            };
+            Grid.SetColumn(gestureBorder, 1);
+            grid.Children.Add(gestureBorder);
+
+            var change = TextButton(capturing ? "Отмена" : "Изменить");
+            change.Click += (_, _) =>
+            {
+                _capturingHotkey = capturing ? null : actionId;
+                BuildHotkeyRows();
+                Focus();
+            };
+            Grid.SetColumn(change, 2);
+            grid.Children.Add(change);
+
+            var reset = TextButton("Сбросить", secondary: false);
+            reset.IsEnabled = !capturing;
+            reset.Click += (_, _) =>
+            {
+                _hotkeys[actionId] = definition.Default;
+                if (string.Equals(_capturingHotkey, actionId, StringComparison.OrdinalIgnoreCase))
+                    _capturingHotkey = null;
+                BuildHotkeyRows();
+            };
+            Grid.SetColumn(reset, 3);
+            grid.Children.Add(reset);
+
+            HotkeysList.Children.Add(grid);
+        }
+    }
+
+    private static string HotkeyLabel(string actionId) => actionId switch
+    {
+        HotkeyCatalog.ToggleControlBar => "Панель управления",
+        HotkeyCatalog.ToggleFullscreen => "Полный экран текущего окна",
+        HotkeyCatalog.MinimizeWindow => "Свернуть текущее окно",
+        HotkeyCatalog.ToggleDebugPreview => "Окно отладки",
+        _ => actionId,
+    };
+
+    private static Button TextButton(string text, bool secondary = true) =>
+        new()
+        {
+            Content = text,
+            Height = 26,
+            MinWidth = 30,
+            Padding = new Thickness(10, 0, 10, 0),
+            Margin = new Thickness(6, 0, 0, 0),
+            FontSize = 11.5,
+            Focusable = false,
+            Theme = GetTheme(secondary ? "SecondaryButton" : "GhostButton"),
+        };
+
+    private void ResetHotkeys_Click(object? sender, RoutedEventArgs e)
+    {
+        var defaults = HotkeyCatalog.CreateDefaults();
+        foreach (var pair in defaults)
+            _hotkeys[pair.Key] = pair.Value;
+        _capturingHotkey = null;
+        BuildHotkeyRows();
+    }
+
+    private void SetHotkeyStatus(string text) => HotkeyStatus.Text = text;
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (_capturingHotkey is null)
+        {
+            base.OnKeyDown(e);
+            return;
+        }
+
+        e.Handled = true;
+
+        if (e.Key == Key.Escape)
+        {
+            _capturingHotkey = null;
+            BuildHotkeyRows();
+            return;
+        }
+
+        if (e.Key is Key.None or Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+            or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin)
+            return;
+
+        var gesture = new HotkeyGesture(
+            e.KeyModifiers.HasFlag(KeyModifiers.Control),
+            e.KeyModifiers.HasFlag(KeyModifiers.Alt),
+            e.KeyModifiers.HasFlag(KeyModifiers.Shift),
+            e.KeyModifiers.HasFlag(KeyModifiers.Meta),
+            VirtualKeyFromKey(e.Key));
+
+        if (!gesture.IsValid)
+        {
+            SetHotkeyStatus("Нужна F-клавиша или буква/цифра с Ctrl, Alt либо Win.");
+            return;
+        }
+
+        var actionId = _capturingHotkey;
+        var text = gesture.Format();
+        var conflict = _hotkeys.FirstOrDefault(pair =>
+            !string.Equals(pair.Key, actionId, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(pair.Value, text, StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrEmpty(conflict.Key))
+        {
+            SetHotkeyStatus($"Комбинация уже используется: {HotkeyLabel(conflict.Key)}");
+            return;
+        }
+
+        _hotkeys[actionId] = text;
+        _capturingHotkey = null;
+        BuildHotkeyRows();
+    }
+
+    private static int VirtualKeyFromKey(Key key)
+    {
+        if (key is >= Key.F1 and <= Key.F24)
+            return 0x70 + ((int)key - (int)Key.F1);
+        if (key is >= Key.A and <= Key.Z)
+            return 0x41 + ((int)key - (int)Key.A);
+        if (key is >= Key.D0 and <= Key.D9)
+            return 0x30 + ((int)key - (int)Key.D0);
+        return 0;
+    }
+
+    private static IBrush GetBrush(string key) =>
+        Application.Current?.FindResource(key) as IBrush ?? Brushes.Transparent;
+
     private void Save_Click(object? sender, RoutedEventArgs e)
     {
         _controller.Root.AutoConnectLast = AutoConnectCheck.IsChecked == true;
         _controller.Root.DebugPreview = DebugPreviewCheck.IsChecked == true;
         _controller.Root.ControlBarButtons = ControlBarButtonCatalog.Normalize(_buttons);
+        _controller.Root.Hotkeys = HotkeyCatalog.Normalize(_hotkeys);
         _controller.SaveRoot();
         _controller.ApplyControlBarButtons();
         _controller.ApplyDebugPreview(_controller.Root.DebugPreview);

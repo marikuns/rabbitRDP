@@ -118,11 +118,7 @@ internal sealed partial class MonitorWindow : Window
 
         ApplyLocalizedTexts();
 
-        MinimizeButton.Click += (_, _) =>
-        {
-            ControlBar.HideToTail();
-            WindowState = WindowState.Minimized;
-        };
+        MinimizeButton.Click += (_, _) => MinimizeWindow();
         FullscreenButton.Click += (_, _) => ToggleFullscreen();
         CloseButton.Click += (_, _) => Close();
         OverlayReconnectButton.Click += (_, _) => _reconnect?.Invoke();
@@ -852,6 +848,13 @@ internal sealed partial class MonitorWindow : Window
     /// <summary>Expands this window's control bar.</summary>
     public void ShowControlBar() => ControlBar.ShowPanel();
 
+    /// <summary>Minimizes only this monitor window (hotkey action).</summary>
+    public void MinimizeWindow()
+    {
+        ControlBar.HideToTail();
+        WindowState = WindowState.Minimized;
+    }
+
     /// <summary>Retracts this window's control bar into its tail.</summary>
     public void HideControlBar() => ControlBar.HideToTail();
 
@@ -1104,14 +1107,12 @@ internal sealed partial class MonitorWindow : Window
     // input: keyboard
 
     private const uint VkF4 = 0x73;
-    private const uint VkF10 = 0x79;
-    private const uint VkF11 = 0x7A;
-    private const uint VkF12 = 0x7B;
     private const uint VkEnd = 0x23;
     private const uint VkControl = 0x11;
     private const uint VkMenu = 0x12;
 
-    private bool _localF10Down, _localF11Down, _localF12Down;
+    private int _activeHotkeyVk;
+    private string? _activeHotkeyAction;
     private readonly HashSet<int> _pressedKeys = new();
     private static readonly bool TraceKeys =
         Environment.GetEnvironmentVariable("RABBITRDP_TRACE_KEYS") == "1";
@@ -1149,29 +1150,16 @@ internal sealed partial class MonitorWindow : Window
                   KeyboardHook.IsKeyDown(0x12) ||
                   KeyboardHook.IsKeyDown(0xA4) ||
                   KeyboardHook.IsKeyDown(0xA5);
+        var shift = KeyboardHook.ShiftDown ||
+                    KeyboardHook.IsKeyDown(0x10) ||
+                    KeyboardHook.IsKeyDown(0xA0) ||
+                    KeyboardHook.IsKeyDown(0xA1);
+        var win = KeyboardHook.WinDown ||
+                  KeyboardHook.IsKeyDown(0x5B) ||
+                  KeyboardHook.IsKeyDown(0x5C);
 
-        // local shortcuts (Ctrl+F10 panel, Ctrl+F11 fullscreen, Ctrl+F12 debug)
-        if ((ctrl || _localF11Down) && vk == VkF11)
-        {
-            if (down && !_localF11Down)
-                RunLocal("Ctrl+F11 fullscreen", ToggleFullscreen);
-            _localF11Down = down;
+        if (TryHandleHotkey((int)vk, ctrl, alt, shift, win, down))
             return true;
-        }
-        if ((ctrl || _localF10Down) && vk == VkF10)
-        {
-            if (down && !_localF10Down)
-                RunLocal("Ctrl+F10 control bar", () => _toggleControlBar?.Invoke(this));
-            _localF10Down = down;
-            return true;
-        }
-        if ((ctrl || _localF12Down) && vk == VkF12)
-        {
-            if (down && !_localF12Down)
-                RunLocal("Ctrl+F12 debug preview", () => _toggleDebug?.Invoke());
-            _localF12Down = down;
-            return true;
-        }
 
         // RDP's replacement for the local Secure Attention Sequence
         if (ctrl && alt && vk == VkEnd)
@@ -1193,6 +1181,57 @@ internal sealed partial class MonitorWindow : Window
             return false;
         ForwardKey(vk, scan, extended, down);
         return true;
+    }
+
+    /// <summary>Matches a key event against the current hotkey map and runs the action.</summary>
+    private bool TryHandleHotkey(int vk, bool ctrl, bool alt, bool shift, bool win, bool down)
+    {
+        var map = Controller?.Hotkeys;
+        if (map is null)
+            return false;
+
+        if (down)
+        {
+            if (_activeHotkeyAction is not null && vk == _activeHotkeyVk)
+                return true;
+
+            var action = map.Match(vk, ctrl, alt, shift, win);
+            if (action is null)
+                return false;
+
+            _activeHotkeyAction = action;
+            _activeHotkeyVk = vk;
+            ExecuteHotkey(action);
+            return true;
+        }
+
+        if (_activeHotkeyAction is not null && vk == _activeHotkeyVk)
+        {
+            _activeHotkeyAction = null;
+            _activeHotkeyVk = 0;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ExecuteHotkey(string action)
+    {
+        switch (action)
+        {
+            case HotkeyCatalog.ToggleControlBar:
+                RunLocal("hotkey control bar", () => _toggleControlBar?.Invoke(this));
+                break;
+            case HotkeyCatalog.ToggleFullscreen:
+                RunLocal("hotkey fullscreen", ToggleFullscreen);
+                break;
+            case HotkeyCatalog.MinimizeWindow:
+                RunLocal("hotkey minimize window", MinimizeWindow);
+                break;
+            case HotkeyCatalog.ToggleDebugPreview:
+                RunLocal("hotkey debug preview", () => _toggleDebug?.Invoke());
+                break;
+        }
     }
 
     /// <summary>Runs a local action outside the low-level hook callback.</summary>
@@ -1246,6 +1285,8 @@ internal sealed partial class MonitorWindow : Window
     /// <summary>Sends releases for everything we forwarded (prevents stuck keys on focus loss).</summary>
     private void ReleaseAllKeys()
     {
+        _activeHotkeyAction = null;
+        _activeHotkeyVk = 0;
         foreach (var key in _pressedKeys)
         {
             var scan = (ushort)(key & 0xFF);
@@ -1281,24 +1322,16 @@ internal sealed partial class MonitorWindow : Window
         base.OnPreviewKeyDown(e);
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
-        if (ctrl && key == Key.F11)
+        var alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var win = (Keyboard.Modifiers & ModifierKeys.Windows) != 0;
+        var vk = KeyInterop.VirtualKeyFromKey(key);
+        if (vk != 0 && TryHandleHotkey(vk, ctrl, alt, shift, win, down: true))
         {
-            ToggleFullscreen();
             e.Handled = true;
             return;
         }
-        if (ctrl && key == Key.F10)
-        {
-            _toggleControlBar?.Invoke(this);
-            e.Handled = true;
-            return;
-        }
-        if (ctrl && key == Key.F12)
-        {
-            _toggleDebug?.Invoke();
-            e.Handled = true;
-            return;
-        }
+
         SendKey(e, down: true);
         e.Handled = true;
     }
@@ -1308,6 +1341,18 @@ internal sealed partial class MonitorWindow : Window
         if (KeyboardHook.IsInstalled)
             return;
         base.OnPreviewKeyUp(e);
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        var alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        var shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var win = (Keyboard.Modifiers & ModifierKeys.Windows) != 0;
+        var vk = KeyInterop.VirtualKeyFromKey(key);
+        if (vk != 0 && TryHandleHotkey(vk, ctrl, alt, shift, win, down: false))
+        {
+            e.Handled = true;
+            return;
+        }
+
         SendKey(e, down: false);
         e.Handled = true;
     }

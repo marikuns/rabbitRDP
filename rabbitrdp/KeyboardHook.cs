@@ -57,6 +57,12 @@ internal static class KeyboardHook
     public static bool AltDown =>
         Modifiers.Contains(0x12) || Modifiers.Contains(0xA4) || Modifiers.Contains(0xA5);
 
+    public static bool ShiftDown =>
+        Modifiers.Contains(0x10) || Modifiers.Contains(0xA0) || Modifiers.Contains(0xA1);
+
+    public static bool WinDown =>
+        Modifiers.Contains(0x5B) || Modifiers.Contains(0x5C);
+
     public static void Install()
     {
         if (_hook != IntPtr.Zero)

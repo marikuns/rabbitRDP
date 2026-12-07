@@ -17,6 +17,8 @@ internal sealed class WpfAppController
 
     /// <summary>All saved machines (config.json root).</summary>
     public AppConfig Root { get; }
+    /// <summary>Current hotkey snapshot, refreshed when the config is saved.</summary>
+    public HotkeyMap Hotkeys { get; private set; }
     /// <summary>The profile currently in use (or to be used on Start).</summary>
     public ConnectionProfile Config { get; set; }
     public List<MonitorLayout> Monitors { get; private set; } = new();
@@ -67,6 +69,7 @@ internal sealed class WpfAppController
         Root = root;
         Config = profile ?? new ConnectionProfile();
         Monitors = monitors;
+        Hotkeys = HotkeyMap.FromConfig(root);
 
         // debounce: moving/resizing windows writes config.json at most ~1/s
         _layoutSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
@@ -948,6 +951,7 @@ internal sealed class WpfAppController
         try
         {
             ConfigLoader.Save(_configPath, Root);
+            Hotkeys = HotkeyMap.FromConfig(Root);
             Log.WriteRaw("INFO", $"config saved: {_configPath}");
         }
         catch (Exception ex)

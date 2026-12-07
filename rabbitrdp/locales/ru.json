@@ -23,18 +23,34 @@
     "tray.exit": "Выход",
 
     "global.title": "Глобальные настройки",
+    "global.tab.general": "Общие",
+    "global.tab.buttons": "Кнопки панели",
+    "global.tab.hotkeys": "Горячие клавиши",
     "global.languageTitle": "Язык интерфейса",
     "global.languageHint": "Системный вариант выбирает русский для систем с русским языком и английский для всех остальных. Смена языка применяется сразу, без перезапуска.",
     "global.languageAuto": "Системный (авто)",
     "global.autoConnect": "Автоматически подключаться к последней машине при запуске",
     "global.autoConnectHint": "Выключено: приложение стартует с окна подключений, и вы выбираете машину вручную. Включено: сразу подключается к машине, помеченной как последняя использованная.",
-    "global.debugPreview": "Показывать окно отладки (миниатюра всего кадра, Ctrl+F12)",
+    "global.debugPreview": "Показывать окно отладки (миниатюра всего кадра, Ctrl+Shift+F12)",
     "global.debugPreviewHint": "Окно отладки показывает миниатюру всего удалённого кадра, раскладку мониторов и счётчики. Настройка общая для всех подключений и применяется без переподключения.",
     "global.buttonsTitle": "Кнопки панели управления",
     "global.buttonsHint": "Отметьте видимые кнопки и задайте порядок. «Свернуть» и «Закрыть» видны всегда — для них доступен только порядок.",
     "global.buttons.dragHint": "Перетащите, чтобы изменить порядок",
     "global.buttons.alwaysVisibleHint": "Всегда видна; можно менять только порядок",
     "global.buttons.showHint": "Показывать кнопку на панели",
+    "global.hotkeysTitle": "Горячие клавиши",
+    "global.hotkeysHint": "Комбинации действуют, когда активно окно монитора RabbitRDP. Нажмите «Изменить» и введите сочетание; Esc отменяет захват.",
+    "global.hotkeys.capture": "Нажмите комбинацию…",
+    "global.hotkeys.change": "Изменить",
+    "global.hotkeys.cancel": "Отмена",
+    "global.hotkeys.reset": "Сбросить",
+    "global.hotkeys.resetAll": "Сбросить всё",
+    "global.hotkeys.invalid": "Нужна F-клавиша или буква/цифра с Ctrl, Alt либо Win.",
+    "global.hotkeys.conflict": "Комбинация уже используется: {0}",
+    "hotkey.toggleControlBar": "Панель управления",
+    "hotkey.toggleFullscreen": "Полный экран текущего окна",
+    "hotkey.minimizeWindow": "Свернуть текущее окно",
+    "hotkey.toggleDebugPreview": "Окно отладки",
 
     "connections.windowTitle": "RabbitRDP — подключения",
     "connections.header": "Подключения",
@@ -322,6 +338,6 @@
     "controller.layoutTooLarge": "Раскладка {0}×{1} превышает поддерживаемый максимум ({2}×{3}). Размер монитора не изменён.",
     "controller.resizeReconnectMessage": "Монитор {0} теперь {1}×{2} — по размеру видимой области окна.\n\nДля применения нужна новая сессия. Переподключиться сейчас?",
 
-    "debug.title": "RabbitRDP — окно отладки (Ctrl+F12 — скрыть, F9 — сохранить PNG)"
+    "debug.title": "RabbitRDP — окно отладки (Ctrl+Shift+F12 — скрыть, F9 — сохранить PNG)"
   }
 }
