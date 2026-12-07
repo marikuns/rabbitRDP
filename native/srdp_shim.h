@@ -44,7 +44,9 @@ extern "C"
 		SRDP_CAP_AUDIO_PLAYBACK = 1 << 0,
 		SRDP_CAP_AUDIO_CAPTURE = 1 << 1,
 		SRDP_CAP_CLIPBOARD = 1 << 2,
-		SRDP_CAP_PRINTERS = 1 << 3
+		SRDP_CAP_PRINTERS = 1 << 3,
+		/* set after the first successful clipboard data exchange */
+		SRDP_CAP_CLIPBOARD_VERIFIED = 1 << 4
 	};
 
 	/* callbacks */
@@ -71,6 +73,10 @@ extern "C"
 
 	/* Called on the RDP thread whenever the negotiated capability mask changes. */
 	typedef void (*srdp_capabilities_cb)(void* user, int32_t capabilities);
+
+	/* Called on the RDP thread when clipboard text arrives from the server.
+	 * utf16 points at UTF-16LE bytes and is valid only during the callback. */
+	typedef void (*srdp_clipboard_text_cb)(void* user, const uint8_t* utf16, int32_t bytes);
 
 	/* monitors: monitor_count * 6 int32: x, y, width, height, isPrimary, origScreen */
 	typedef struct
@@ -116,6 +122,8 @@ extern "C"
 		srdp_cert_cb on_certificate_changed;
 		/* optional: negotiated capabilities changed (may be NULL) */
 		srdp_capabilities_cb on_capabilities;
+		/* optional: remote clipboard text arrived (may be NULL) */
+		srdp_clipboard_text_cb on_clipboard_text;
 	} srdp_config;
 
 	/* Start (only one session per process). Returns SRDP_OK or negative error. */
@@ -138,6 +146,10 @@ extern "C"
 
 	/* Current negotiated capability mask (SRDP_CAP_*). */
 	SRDP_API int32_t srdp_capabilities(void);
+
+	/* Replace the local text advertised to the session. utf16 is UTF-16LE;
+	 * NULL/0 clears the local clipboard. Safe to call from another thread. */
+	SRDP_API void srdp_clipboard_set_text(const uint8_t* utf16, int32_t bytes);
 
 	/* request a raw BGRA framebuffer dump (written on the next frame) */
 	SRDP_API void srdp_request_dump(const char* path);

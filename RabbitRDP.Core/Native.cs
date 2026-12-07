@@ -40,6 +40,10 @@ public static class Native
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void CapabilitiesCb(nint user, int capabilities);
 
+    /// <summary>Called on the RDP thread with UTF-16LE clipboard text from the server.</summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void ClipboardTextCb(nint user, nint utf16, int bytes);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct SrdpConfig
     {
@@ -78,6 +82,8 @@ public static class Native
         [MarshalAs(UnmanagedType.FunctionPtr)] public CertCb? OnCertificateChanged;
         // optional: negotiated capabilities changed (SRDP_CAP_*); null = ignore
         [MarshalAs(UnmanagedType.FunctionPtr)] public CapabilitiesCb? OnCapabilities;
+        // optional: remote clipboard text arrived; null = ignore
+        [MarshalAs(UnmanagedType.FunctionPtr)] public ClipboardTextCb? OnClipboardText;
     }
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -104,6 +110,10 @@ public static class Native
     /// <summary>Current negotiated capability mask (<see cref="SessionCapabilities"/>).</summary>
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern int srdp_capabilities();
+
+    /// <summary>Replaces the local clipboard text advertised to the session.</summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void srdp_clipboard_set_text(nint utf16, int bytes);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern void srdp_request_dump([MarshalAs(UnmanagedType.LPStr)] string path);

@@ -84,6 +84,7 @@
     "monitor.capability.clipboard": "Clipboard",
     "monitor.capability.printers": "Printers",
     "monitor.capability.available": "{0}: available",
+    "monitor.capability.negotiated": "{0}: channel ready, transfer not verified yet",
     "monitor.capability.disabledByProfile": "{0}: disabled in the profile",
     "monitor.capability.unsupported": "{0}: not supported by the server",
     "monitor.capability.pending": "{0}: waiting for the connection",

@@ -1,10 +1,12 @@
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Text;
 using RabbitRDP.Licensing;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace RabbitRDP;
 
@@ -33,6 +35,7 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     private static readonly Native.CursorCb CursorCbDelegate = OnCursor;
     private static readonly Native.CertCb CertCbDelegate = OnCertificateChanged;
     private static readonly Native.CapabilitiesCb CapabilitiesCbDelegate = OnCapabilities;
+    private static readonly Native.ClipboardTextCb ClipboardTextCbDelegate = OnClipboardText;
 
     private static WpfSession? _current;
     private volatile bool _connected;
@@ -45,6 +48,9 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     private long _lastArrivalTick = Environment.TickCount64;
     private long _pendingInputTick;
     private int _loggedFrames;
+    private DispatcherTimer? _clipboardTimer;
+    private string? _lastClipboardText;
+    private bool _clipboardBusy;
 
     public event Action<int, int>? DesktopResized;
     public event Action<int, string>? StateChanged; // state, info
@@ -53,6 +59,8 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
     public event Action<CursorUpdate>? CursorChanged;
     /// <summary>Negotiated capabilities changed. Raised on the RDP thread.</summary>
     public event Action<SessionCapabilities>? CapabilitiesChanged;
+    /// <summary>Clipboard text arrived from the server. Raised on the RDP thread.</summary>
+    public event Action<string>? ClipboardTextReceived;
 
     /// <summary>Current negotiated capability mask.</summary>
     public SessionCapabilities Capabilities =>
@@ -134,20 +142,29 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
             OnCursor = CursorCbDelegate,
             OnCertificateChanged = CertCbDelegate,
             OnCapabilities = CapabilitiesCbDelegate,
+            OnClipboardText = ClipboardTextCbDelegate,
         };
         Marshal.Copy(mons, 0, cfg.Monitors, mons.Length);
 
+        ClipboardTextReceived -= OnClipboardTextReceived;
+        if (_profileClipboard)
+            ClipboardTextReceived += OnClipboardTextReceived;
         var rc = Native.srdp_start(in cfg);
         Marshal.FreeHGlobal(cfg.Monitors);
         if (rc != 0)
+        {
+            ClipboardTextReceived -= OnClipboardTextReceived;
             throw new InvalidOperationException($"srdp_start failed: {rc}");
+        }
         _started = true;
+        StartClipboardSync();
     }
 
     public void Stop()
     {
         if (!_started)
             return;
+        StopClipboardSync();
         _started = false;
         CertificatePrompt.Cancel();
         Native.srdp_stop();
@@ -365,6 +382,131 @@ internal sealed class WpfSession : IDisposable, IFrameTarget
         {
             Log.WriteRaw("ERROR", $"OnCapabilities failed: {ex.Message}");
         }
+    }
+
+    private static void OnClipboardText(nint user, nint utf16, int bytes)
+    {
+        try
+        {
+            var session = _current;
+            if (session is null || utf16 == nint.Zero || bytes < 2)
+                return;
+
+            var data = new byte[bytes];
+            Marshal.Copy(utf16, data, 0, bytes);
+            var text = Encoding.Unicode.GetString(data).TrimEnd('\0');
+            if (text.Length > 0)
+                session.ClipboardTextReceived?.Invoke(text);
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"OnClipboardText failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Advertises local clipboard text to the session (UTF-16LE on the wire).</summary>
+    public void PublishClipboardText(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            Native.srdp_clipboard_set_text(nint.Zero, 0);
+            return;
+        }
+
+        var bytes = Encoding.Unicode.GetBytes(text + "\0");
+        var handle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+        try
+        {
+            Native.srdp_clipboard_set_text(handle.AddrOfPinnedObject(), bytes.Length);
+        }
+        finally
+        {
+            handle.Free();
+        }
+    }
+
+    private void StartClipboardSync()
+    {
+        if (!_profileClipboard)
+            return;
+
+        if (_clipboardTimer is not null)
+        {
+            _clipboardTimer.Stop();
+            _clipboardTimer.Tick -= OnClipboardTimerTick;
+        }
+
+        _lastClipboardText = null;
+        _clipboardTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(500),
+        };
+        _clipboardTimer.Tick += OnClipboardTimerTick;
+        _clipboardTimer.Start();
+    }
+
+    private void StopClipboardSync()
+    {
+        if (_clipboardTimer is not null)
+        {
+            _clipboardTimer.Stop();
+            _clipboardTimer.Tick -= OnClipboardTimerTick;
+            _clipboardTimer = null;
+        }
+
+        ClipboardTextReceived -= OnClipboardTextReceived;
+        _clipboardBusy = false;
+    }
+
+    private void OnClipboardTimerTick(object? sender, EventArgs e)
+    {
+        if (_clipboardBusy || !_started)
+            return;
+
+        _clipboardBusy = true;
+        try
+        {
+            string? text = null;
+            if (Clipboard.ContainsText())
+                text = Clipboard.GetText();
+
+            if (string.Equals(text, _lastClipboardText, StringComparison.Ordinal))
+                return;
+
+            _lastClipboardText = text;
+            PublishClipboardText(text);
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("DEBUG", $"clipboard poll failed: {ex.Message}");
+        }
+        finally
+        {
+            _clipboardBusy = false;
+        }
+    }
+
+    private void OnClipboardTextReceived(string text)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted)
+            return;
+
+        dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (string.Equals(text, _lastClipboardText, StringComparison.Ordinal))
+                return;
+
+            try
+            {
+                Clipboard.SetText(text);
+                _lastClipboardText = text;
+            }
+            catch (Exception ex)
+            {
+                Log.WriteRaw("DEBUG", $"clipboard set failed: {ex.Message}");
+            }
+        }));
     }
 
     private static int OnCertificateChanged(nint user, string host, int port, string subject,

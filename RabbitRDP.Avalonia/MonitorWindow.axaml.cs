@@ -79,6 +79,8 @@ public sealed partial class MonitorWindow : Window
     private static readonly IBrush DisconnectedBrush = new SolidColorBrush(Color.FromRgb(255, 59, 48));
     private static readonly IBrush CapabilityActiveBrush =
         new SolidColorBrush(Color.FromRgb(255, 255, 255));
+    private static readonly IBrush CapabilityNegotiatedBrush =
+        new SolidColorBrush(Color.FromRgb(160, 160, 168));
     private static readonly IBrush CapabilityInactiveBrush =
         new SolidColorBrush(Color.FromRgb(107, 107, 118));
 
@@ -623,11 +625,15 @@ public sealed partial class MonitorWindow : Window
     private static void ApplyCapability(SymbolIcon icon, CapabilityStatus status, string name)
     {
         var active = status == CapabilityStatus.Available;
-        icon.Foreground = active ? CapabilityActiveBrush : CapabilityInactiveBrush;
-        icon.Opacity = active ? 1.0 : 0.45;
+        var negotiated = status == CapabilityStatus.Negotiated;
+        icon.Foreground = active ? CapabilityActiveBrush
+            : negotiated ? CapabilityNegotiatedBrush
+            : CapabilityInactiveBrush;
+        icon.Opacity = active ? 1.0 : negotiated ? 0.7 : 0.45;
         ToolTip.SetTip(icon, status switch
         {
             CapabilityStatus.Available => $"{name}: доступно",
+            CapabilityStatus.Negotiated => $"{name}: канал готов, обмен ещё не проверен",
             CapabilityStatus.DisabledByProfile => $"{name}: отключено в профиле",
             CapabilityStatus.UnsupportedByServer => $"{name}: сервер не поддерживает",
             CapabilityStatus.Pending => $"{name}: ожидание подключения",

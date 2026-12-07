@@ -29,10 +29,13 @@
 #include <freerdp/error.h>
 #include <freerdp/constants.h>
 #include <freerdp/channels/channels.h>
+#include <freerdp/channels/cliprdr.h>
+#include <freerdp/client/cliprdr.h>
 #include <freerdp/event.h>
 #include <winpr/crt.h>
 #include <winpr/synch.h>
 #include <winpr/thread.h>
+#include <winpr/user.h>
 #include <winpr/wlog.h>
 #include <winpr/sysinfo.h>
 
@@ -133,6 +136,18 @@ static srdp_cert_cb g_cert_cb = NULL;
 static srdp_capabilities_cb g_cap_cb = NULL;
 static volatile LONG g_capabilities = 0;
 
+/* Text clipboard bridge (rdpdr-style local OS integration lives on the managed
+ * side; the shim only speaks the cliprdr protocol). */
+static CRITICAL_SECTION g_clipboard_lock;
+static CliprdrClientContext* g_cliprdr = NULL;
+static BOOL g_cliprdr_ready = FALSE;
+static BOOL g_clipboard_dirty = FALSE;
+static uint8_t* g_clipboard_local = NULL;
+static int32_t g_clipboard_local_size = 0;
+static srdp_clipboard_text_cb g_clipboard_text_cb = NULL;
+
+static void srdp_log(int32_t level, const char* fmt, ...);
+
 static void srdp_publish_capabilities(void)
 {
 	srdp_capabilities_cb cb = g_cap_cb;
@@ -141,10 +156,10 @@ static void srdp_publish_capabilities(void)
 		cb(user, (int32_t)srdp_atomic_load(&g_capabilities));
 }
 
-static void srdp_update_capability(int32_t bit, int enabled)
+static void srdp_update_capability(int32_t mask, int enabled)
 {
 	const LONG before = srdp_atomic_load(&g_capabilities);
-	const LONG after = enabled ? (before | bit) : (before & ~bit);
+	const LONG after = enabled ? (before | mask) : (before & ~mask);
 	if (after == before)
 		return;
 
@@ -173,6 +188,238 @@ static int32_t srdp_channel_capability(const char* name)
 	if (strcmp(name, "cliprdr") == 0)
 		return SRDP_CAP_CLIPBOARD;
 	return 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* text clipboard bridge (cliprdr <-> managed local clipboard)         */
+/* ------------------------------------------------------------------ */
+
+static void srdp_clipboard_send_capabilities(CliprdrClientContext* cliprdr)
+{
+	CLIPRDR_CAPABILITIES capabilities = { 0 };
+	CLIPRDR_GENERAL_CAPABILITY_SET general = { 0 };
+
+	if (!cliprdr || !cliprdr->ClientCapabilities)
+		return;
+
+	general.capabilitySetType = CB_CAPSTYPE_GENERAL;
+	general.capabilitySetLength = CB_CAPSTYPE_GENERAL_LEN;
+	general.version = CB_CAPS_VERSION_2;
+	general.generalFlags = CB_USE_LONG_FORMAT_NAMES;
+
+	capabilities.cCapabilitiesSets = 1;
+	capabilities.capabilitySets = (CLIPRDR_CAPABILITY_SET*)&general;
+	cliprdr->ClientCapabilities(cliprdr, &capabilities);
+}
+
+/* Advertises the current local text (or an empty format list). Must be called
+ * on the RDP thread. */
+static void srdp_clipboard_send_format_list(CliprdrClientContext* cliprdr)
+{
+	CLIPRDR_FORMAT_LIST formatList = { 0 };
+	CLIPRDR_FORMAT format = { 0 };
+
+	if (!cliprdr || !cliprdr->ClientFormatList)
+		return;
+
+	EnterCriticalSection(&g_clipboard_lock);
+	formatList.common.msgType = CB_FORMAT_LIST;
+	formatList.common.msgFlags = 0;
+
+	if (g_clipboard_local && g_clipboard_local_size > 0)
+	{
+		format.formatId = CF_UNICODETEXT;
+		format.formatName = NULL;
+		formatList.numFormats = 1;
+		formatList.formats = &format;
+	}
+
+	cliprdr->ClientFormatList(cliprdr, &formatList);
+	g_clipboard_dirty = FALSE;
+	LeaveCriticalSection(&g_clipboard_lock);
+}
+
+static void srdp_clipboard_send_format_list_response(CliprdrClientContext* cliprdr, BOOL ok)
+{
+	CLIPRDR_FORMAT_LIST_RESPONSE response = { 0 };
+
+	if (!cliprdr || !cliprdr->ClientFormatListResponse)
+		return;
+
+	response.common.msgType = CB_FORMAT_LIST_RESPONSE;
+	response.common.msgFlags = ok ? CB_RESPONSE_OK : CB_RESPONSE_FAIL;
+	cliprdr->ClientFormatListResponse(cliprdr, &response);
+}
+
+static UINT srdp_clipboard_on_server_capabilities(
+    CliprdrClientContext* cliprdr, const CLIPRDR_CAPABILITIES* capabilities)
+{
+	(void)cliprdr;
+	(void)capabilities;
+	return CHANNEL_RC_OK;
+}
+
+static UINT srdp_clipboard_on_monitor_ready(CliprdrClientContext* cliprdr,
+                                            const CLIPRDR_MONITOR_READY* monitorReady)
+{
+	(void)monitorReady;
+	if (!cliprdr)
+		return ERROR_INVALID_PARAMETER;
+
+	g_cliprdr = cliprdr;
+	g_cliprdr_ready = TRUE;
+	g_clipboard_dirty = TRUE;
+
+	srdp_clipboard_send_capabilities(cliprdr);
+	srdp_clipboard_send_format_list(cliprdr);
+	srdp_log(2, "clipboard: monitor ready, text bridge active");
+	return CHANNEL_RC_OK;
+}
+
+static UINT srdp_clipboard_on_server_format_list(
+    CliprdrClientContext* cliprdr, const CLIPRDR_FORMAT_LIST* formatList)
+{
+	BOOL hasText = FALSE;
+	UINT32 index;
+
+	if (!cliprdr || !formatList)
+		return ERROR_INVALID_PARAMETER;
+
+	for (index = 0; index < formatList->numFormats; index++)
+	{
+		if (formatList->formats[index].formatId == CF_UNICODETEXT)
+		{
+			hasText = TRUE;
+			break;
+		}
+	}
+
+	srdp_log(1, "clipboard: server formats=%u text=%d", formatList->numFormats,
+	         hasText ? 1 : 0);
+	srdp_clipboard_send_format_list_response(cliprdr, TRUE);
+
+	/* Fetch text only; other formats are intentionally ignored. */
+	if (hasText && cliprdr->ClientFormatDataRequest)
+	{
+		CLIPRDR_FORMAT_DATA_REQUEST request = { 0 };
+		request.common.msgType = CB_FORMAT_DATA_REQUEST;
+		request.requestedFormatId = CF_UNICODETEXT;
+		cliprdr->ClientFormatDataRequest(cliprdr, &request);
+	}
+
+	return CHANNEL_RC_OK;
+}
+
+static UINT srdp_clipboard_on_server_format_list_response(
+    CliprdrClientContext* cliprdr, const CLIPRDR_FORMAT_LIST_RESPONSE* response)
+{
+	(void)cliprdr;
+	(void)response;
+	return CHANNEL_RC_OK;
+}
+
+static UINT srdp_clipboard_on_server_format_data_request(
+    CliprdrClientContext* cliprdr, const CLIPRDR_FORMAT_DATA_REQUEST* request)
+{
+	CLIPRDR_FORMAT_DATA_RESPONSE response = { 0 };
+	BOOL verified = FALSE;
+
+	if (!cliprdr || !request || !cliprdr->ClientFormatDataResponse)
+		return ERROR_INVALID_PARAMETER;
+
+	response.common.msgType = CB_FORMAT_DATA_RESPONSE;
+
+	EnterCriticalSection(&g_clipboard_lock);
+	if (request->requestedFormatId == CF_UNICODETEXT && g_clipboard_local &&
+	    g_clipboard_local_size > 0)
+	{
+		response.common.msgFlags = CB_RESPONSE_OK;
+		response.common.dataLen = (UINT32)g_clipboard_local_size;
+		response.requestedFormatData = g_clipboard_local;
+		verified = TRUE;
+	}
+	else
+	{
+		response.common.msgFlags = CB_RESPONSE_FAIL;
+		response.common.dataLen = 0;
+		response.requestedFormatData = NULL;
+	}
+
+	cliprdr->ClientFormatDataResponse(cliprdr, &response);
+	LeaveCriticalSection(&g_clipboard_lock);
+
+	srdp_log(1, "clipboard: server requested local text (format=%u, ok=%d)",
+	         request->requestedFormatId, verified ? 1 : 0);
+
+	if (verified)
+		srdp_update_capability(SRDP_CAP_CLIPBOARD_VERIFIED, 1);
+
+	return CHANNEL_RC_OK;
+}
+
+static UINT srdp_clipboard_on_server_format_data_response(
+    CliprdrClientContext* cliprdr, const CLIPRDR_FORMAT_DATA_RESPONSE* response)
+{
+	(void)cliprdr;
+
+	if (!response || (response->common.msgFlags & CB_RESPONSE_FAIL) ||
+	    !response->requestedFormatData || response->common.dataLen < 2)
+		return CHANNEL_RC_OK;
+
+	srdp_log(1, "clipboard: remote text %u bytes", response->common.dataLen);
+	srdp_update_capability(SRDP_CAP_CLIPBOARD_VERIFIED, 1);
+
+	if (g_clipboard_text_cb)
+		g_clipboard_text_cb(g_user, response->requestedFormatData,
+		                    (int32_t)response->common.dataLen);
+
+	return CHANNEL_RC_OK;
+}
+
+static void srdp_clipboard_attach(CliprdrClientContext* cliprdr)
+{
+	if (!cliprdr)
+		return;
+
+	g_cliprdr = cliprdr;
+	g_cliprdr_ready = FALSE;
+	g_clipboard_dirty = TRUE;
+
+	cliprdr->ServerCapabilities = srdp_clipboard_on_server_capabilities;
+	cliprdr->MonitorReady = srdp_clipboard_on_monitor_ready;
+	cliprdr->ServerFormatList = srdp_clipboard_on_server_format_list;
+	cliprdr->ServerFormatListResponse = srdp_clipboard_on_server_format_list_response;
+	cliprdr->ServerFormatDataRequest = srdp_clipboard_on_server_format_data_request;
+	cliprdr->ServerFormatDataResponse = srdp_clipboard_on_server_format_data_response;
+}
+
+static void srdp_clipboard_detach(void)
+{
+	g_cliprdr = NULL;
+	g_cliprdr_ready = FALSE;
+	g_clipboard_dirty = TRUE;
+}
+
+static void srdp_clipboard_pump(void)
+{
+	CliprdrClientContext* cliprdr = g_cliprdr;
+
+	if (!cliprdr || !g_cliprdr_ready || !g_clipboard_dirty)
+		return;
+
+	srdp_clipboard_send_format_list(cliprdr);
+}
+
+static void srdp_clipboard_reset(void)
+{
+	EnterCriticalSection(&g_clipboard_lock);
+	free(g_clipboard_local);
+	g_clipboard_local = NULL;
+	g_clipboard_local_size = 0;
+	g_clipboard_dirty = FALSE;
+	g_cliprdr = NULL;
+	g_cliprdr_ready = FALSE;
+	LeaveCriticalSection(&g_clipboard_lock);
 }
 
 /* logging */
@@ -665,6 +912,8 @@ static void srdp_on_channel_connected(void* context, const ChannelConnectedEvent
 	const int32_t capability = srdp_channel_capability(e->name);
 	if (capability)
 		srdp_update_capability(capability, 1);
+	if (strcmp(e->name, "cliprdr") == 0)
+		srdp_clipboard_attach((CliprdrClientContext*)e->pInterface);
 	/* wires rdpgfx -> gdi_graphics_pipeline_init, geometry, video, ... */
 	freerdp_client_OnChannelConnectedEventHandler(context, e);
 }
@@ -678,6 +927,11 @@ static void srdp_on_channel_disconnected(void* context, const ChannelDisconnecte
 	const int32_t capability = srdp_channel_capability(e->name);
 	if (capability)
 		srdp_update_capability(capability, 0);
+	if (strcmp(e->name, "cliprdr") == 0)
+	{
+		srdp_update_capability(SRDP_CAP_CLIPBOARD_VERIFIED, 0);
+		srdp_clipboard_detach();
+	}
 	freerdp_client_OnChannelDisconnectedEventHandler(context, e);
 }
 
@@ -1134,6 +1388,8 @@ static DWORD WINAPI srdp_thread_proc(LPVOID arg)
 				break;
 			}
 
+			srdp_clipboard_pump();
+
 			const ULONGLONG elapsed = GetTickCount64() - tick;
 			if (elapsed > 500)
 				srdp_log(3, "event handling took %llu ms (decode/processing stall)", elapsed);
@@ -1230,6 +1486,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	g_cursor_cb = cfg->on_cursor;
 	g_cert_cb = cfg->on_certificate_changed;
 	g_cap_cb = cfg->on_capabilities;
+	g_clipboard_text_cb = cfg->on_clipboard_text;
 	InterlockedExchange(&g_capabilities, 0);
 	g_log_level = (cfg->log_level >= 0 && cfg->log_level <= 5) ? cfg->log_level : 2;
 	srdp_resolve_cert_store();
@@ -1285,6 +1542,7 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 	if (!g_initialized)
 	{
 		InitializeCriticalSection(&g_lock);
+		InitializeCriticalSection(&g_clipboard_lock);
 		g_initialized = 1;
 #ifdef _WIN32
 		WSADATA wsa;
@@ -1292,6 +1550,8 @@ SRDP_API int srdp_start(const srdp_config* cfg)
 			return SRDP_ERR_ALLOC;
 #endif
 	}
+
+	srdp_clipboard_reset();
 
 	InterlockedExchange(&g_connected, 0);
 	InterlockedExchange(&g_reconnect_requested, 0);
@@ -1370,6 +1630,7 @@ SRDP_API void srdp_stop(void)
 	if (instance)
 		freerdp_client_context_free(instance->context);
 
+	srdp_clipboard_reset();
 	srdp_reset_capabilities();
 	notify_state(SRDP_STATE_DISCONNECTED, NULL);
 }
@@ -1424,6 +1685,32 @@ SRDP_API int32_t srdp_state(void)
 SRDP_API int32_t srdp_capabilities(void)
 {
 	return (int32_t)srdp_atomic_load(&g_capabilities);
+}
+
+SRDP_API void srdp_clipboard_set_text(const uint8_t* utf16, int32_t bytes)
+{
+	if (!g_initialized)
+		return;
+
+	EnterCriticalSection(&g_clipboard_lock);
+	free(g_clipboard_local);
+	g_clipboard_local = NULL;
+	g_clipboard_local_size = 0;
+
+	if (utf16 && bytes > 0)
+	{
+		g_clipboard_local = (uint8_t*)malloc((size_t)bytes);
+		if (g_clipboard_local)
+		{
+			memcpy(g_clipboard_local, utf16, (size_t)bytes);
+			g_clipboard_local_size = bytes;
+		}
+	}
+
+	g_clipboard_dirty = TRUE;
+	LeaveCriticalSection(&g_clipboard_lock);
+
+	srdp_log(1, "clipboard: local text %d bytes", bytes);
 }
 
 SRDP_API void srdp_request_dump(const char* path)

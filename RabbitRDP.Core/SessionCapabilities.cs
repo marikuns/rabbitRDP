@@ -12,6 +12,8 @@ public enum SessionCapabilities
     AudioCapture = 1 << 1,
     Clipboard = 1 << 2,
     Printers = 1 << 3,
+    /// <summary>At least one clipboard text exchange succeeded in this session.</summary>
+    ClipboardVerified = 1 << 4,
 }
 
 /// <summary>Why a capability is or is not usable in the current session.</summary>
@@ -19,7 +21,9 @@ public enum CapabilityStatus
 {
     /// <summary>The session is still connecting; the capability is not decided yet.</summary>
     Pending,
-    /// <summary>Enabled in the profile and negotiated with the server.</summary>
+    /// <summary>The channel is up, but no successful data exchange was observed yet.</summary>
+    Negotiated,
+    /// <summary>Enabled in the profile, negotiated with the server and verified.</summary>
     Available,
     /// <summary>The user disabled the capability in the connection profile.</summary>
     DisabledByProfile,
@@ -59,9 +63,15 @@ public readonly record struct SessionCapabilityState(
             return CapabilityStatus.DisabledByProfile;
         if (!Connected)
             return CapabilityStatus.Pending;
+        if ((Capabilities & capability) == 0)
+            return CapabilityStatus.UnsupportedByServer;
 
-        return (Capabilities & capability) != 0
-            ? CapabilityStatus.Available
-            : CapabilityStatus.UnsupportedByServer;
+        // Clipboard is only "available" after a real text exchange; a bare
+        // channel connection does not prove that copy/paste works.
+        if (capability == SessionCapabilities.Clipboard &&
+            (Capabilities & SessionCapabilities.ClipboardVerified) == 0)
+            return CapabilityStatus.Negotiated;
+
+        return CapabilityStatus.Available;
     }
 }

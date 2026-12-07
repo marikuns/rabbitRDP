@@ -84,6 +84,7 @@
     "monitor.capability.clipboard": "Буфер обмена",
     "monitor.capability.printers": "Принтеры",
     "monitor.capability.available": "{0}: доступно",
+    "monitor.capability.negotiated": "{0}: канал готов, обмен ещё не проверен",
     "monitor.capability.disabledByProfile": "{0}: отключено в профиле",
     "monitor.capability.unsupported": "{0}: сервер не поддерживает",
     "monitor.capability.pending": "{0}: ожидание подключения",

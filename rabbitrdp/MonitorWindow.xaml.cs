@@ -70,6 +70,8 @@ internal sealed partial class MonitorWindow : Window
     private static readonly Brush DisconnectedBrush = new SolidColorBrush(Color.FromRgb(255, 59, 48));
     private static readonly Brush CapabilityActiveBrush =
         new SolidColorBrush(Color.FromRgb(255, 255, 255));
+    private static readonly Brush CapabilityNegotiatedBrush =
+        new SolidColorBrush(Color.FromRgb(160, 160, 168));
     private static readonly Brush CapabilityInactiveBrush =
         new SolidColorBrush(Color.FromRgb(107, 107, 118));
 
@@ -434,12 +436,16 @@ internal sealed partial class MonitorWindow : Window
     private static void ApplyCapability(TextBlock icon, CapabilityStatus status, string nameKey)
     {
         var active = status == CapabilityStatus.Available;
-        icon.Foreground = active ? CapabilityActiveBrush : CapabilityInactiveBrush;
-        icon.Opacity = active ? 1.0 : 0.45;
+        var negotiated = status == CapabilityStatus.Negotiated;
+        icon.Foreground = active ? CapabilityActiveBrush
+            : negotiated ? CapabilityNegotiatedBrush
+            : CapabilityInactiveBrush;
+        icon.Opacity = active ? 1.0 : negotiated ? 0.7 : 0.45;
 
         var statusKey = status switch
         {
             CapabilityStatus.Available => "monitor.capability.available",
+            CapabilityStatus.Negotiated => "monitor.capability.negotiated",
             CapabilityStatus.DisabledByProfile => "monitor.capability.disabledByProfile",
             CapabilityStatus.UnsupportedByServer => "monitor.capability.unsupported",
             CapabilityStatus.Pending => "monitor.capability.pending",

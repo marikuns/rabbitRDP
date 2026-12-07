@@ -412,6 +412,7 @@ public sealed class AppController
                 $"monitor[{i}]: {m.Width}x{m.Height} at {m.X},{m.Y}{(m.Primary ? " (primary)" : "")}");
         }
 
+        Session.Clipboard = _windows.Count > 0 ? _windows[0].Clipboard : null;
         Session.Start(cfg.Host, cfg.Port, cfg.Username, cfg.Password, cfg.Domain, monitors,
                       logLevel, quality, cfg.Microphone);
 

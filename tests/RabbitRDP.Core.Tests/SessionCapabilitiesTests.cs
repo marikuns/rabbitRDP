@@ -13,12 +13,32 @@ public sealed class SessionCapabilitiesTests
     public void EnabledAndConnectedCapabilityIsAvailable()
     {
         var state = State(SessionCapabilities.AudioPlayback | SessionCapabilities.AudioCapture |
-                          SessionCapabilities.Clipboard, connected: true);
+                          SessionCapabilities.Clipboard |
+                          SessionCapabilities.ClipboardVerified, connected: true);
 
         Assert.Equal(CapabilityStatus.Available,
                      state.Resolve(SessionCapabilities.AudioPlayback));
         Assert.Equal(CapabilityStatus.Available,
                      state.Resolve(SessionCapabilities.AudioCapture));
+        Assert.Equal(CapabilityStatus.Available,
+                     state.Resolve(SessionCapabilities.Clipboard));
+    }
+
+    [Fact]
+    public void ClipboardChannelWithoutTransferIsNegotiated()
+    {
+        var state = State(SessionCapabilities.Clipboard, connected: true);
+
+        Assert.Equal(CapabilityStatus.Negotiated,
+                     state.Resolve(SessionCapabilities.Clipboard));
+    }
+
+    [Fact]
+    public void ClipboardTransferMarksCapabilityAvailable()
+    {
+        var state = State(SessionCapabilities.Clipboard |
+                          SessionCapabilities.ClipboardVerified, connected: true);
+
         Assert.Equal(CapabilityStatus.Available,
                      state.Resolve(SessionCapabilities.Clipboard));
     }

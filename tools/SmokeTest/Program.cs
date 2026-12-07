@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using Rdp.Shared;
 
 // usage: SmokeTest <host> [port] [user] [password] [seconds]
@@ -31,6 +32,8 @@ Native.StateCb state = (_, s, info) => Console.WriteLine($"[state] {s} {info}");
 Native.LogCb log = (_, level, msg) => Console.WriteLine($"[log:{level}] {msg}");
 Native.CapabilitiesCb capabilities = (_, caps) =>
     Console.WriteLine($"[caps] 0x{caps:X} ({caps})");
+Native.ClipboardTextCb clipText = (_, data, bytes) =>
+    Console.WriteLine($"[clip] remote text: {bytes} bytes");
 
 var cfg = new Native.SrdpConfig
 {
@@ -54,12 +57,18 @@ var cfg = new Native.SrdpConfig
     OnState = state,
     OnLog = log,
     OnCapabilities = capabilities,
+    OnClipboardText = clipText,
 };
 
 Console.WriteLine($"connecting to {host}:{port} as '{user}'...");
 var rc = Native.srdp_start(in cfg);
 Console.WriteLine($"srdp_start -> {rc}");
 if (rc != 0) return 1;
+
+var localText = Encoding.Unicode.GetBytes("RabbitRDP clipboard test\0");
+var localHandle = GCHandle.Alloc(localText, GCHandleType.Pinned);
+Native.srdp_clipboard_set_text(localHandle.AddrOfPinnedObject(), localText.Length);
+localHandle.Free();
 
 var deadline = DateTime.UtcNow.AddSeconds(seconds);
 var mouseTests = 0;
