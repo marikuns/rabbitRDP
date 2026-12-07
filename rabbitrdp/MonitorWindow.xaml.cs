@@ -55,7 +55,7 @@ internal sealed partial class MonitorWindow : Window
     private const int BitrateSampleCount = 60;
     private const double BitrateChartWidth = 170;
     private const double BitrateChartHeight = 28;
-    private readonly double[] _bitrateSamples = new double[BitrateSampleCount];
+    private readonly List<double> _bitrateSamples = new();
     private bool _connectionInfoVisible;
     private DispatcherTimer? _connectionInfoTimer;
     private long _lastMetricsTick;
@@ -447,14 +447,19 @@ internal sealed partial class MonitorWindow : Window
 
     private void ResetConnectionInfo()
     {
-        Array.Clear(_bitrateSamples);
+        _bitrateSamples.Clear();
         var metrics = _session.GetMetrics();
         _lastMetricsTick = Environment.TickCount64;
         _lastMetricsBytesReceived = metrics.BytesReceived;
         _lastMetricsFrames = metrics.FramesTotal;
         ConnectionInfoLine.Text = $"ping: {PingText(metrics)}, fps: 0, UDP: {(metrics.UdpActive ? "on" : "off")}";
-        BitrateText.Text = "0.0 Mbit/s";
-        UpdateBitrateChart();
+        BitrateText.Text = BitrateUnits.Format(0, BitrateUnits.ForAverage(0));
+        BitrateMaxText.Text = "max --";
+        BitrateLine.Points = new PointCollection
+        {
+            new Point(0, BitrateChartHeight - 1),
+            new Point(BitrateChartWidth, BitrateChartHeight - 1),
+        };
     }
 
     private void StopConnectionInfoTimer()
@@ -486,35 +491,47 @@ internal sealed partial class MonitorWindow : Window
         var mbps = bytesDelta * 8.0 / 1_000_000.0 / elapsed;
         ConnectionInfoLine.Text =
             $"ping: {PingText(metrics)}, fps: {fps}, UDP: {(metrics.UdpActive ? "on" : "off")}";
-        BitrateText.Text = $"{mbps:F1} Mbit/s";
 
-        Array.Copy(_bitrateSamples, 1, _bitrateSamples, 0, _bitrateSamples.Length - 1);
-        _bitrateSamples[^1] = mbps;
-        UpdateBitrateChart();
+        _bitrateSamples.Add(mbps);
+        if (_bitrateSamples.Count > BitrateSampleCount)
+            _bitrateSamples.RemoveAt(0);
+
+        var average = _bitrateSamples.Count > 0 ? _bitrateSamples.Average() : 0;
+        var scale = BitrateUnits.ForAverage(average);
+        BitrateText.Text = BitrateUnits.Format(mbps, scale);
+        UpdateBitrateChart(scale);
     }
 
     private static string PingText(ConnectionMetrics metrics) =>
         metrics.RttMs > 0 ? metrics.RttMs.ToString() : "--";
 
-    private void UpdateBitrateChart()
+    private void UpdateBitrateChart(BitrateScale scale)
     {
-        var max = 1.0;
-        foreach (var value in _bitrateSamples)
-        {
-            if (value > max)
-                max = value;
-        }
+        if (_bitrateSamples.Count == 0)
+            return;
 
-        var points = new PointCollection(BitrateSampleCount);
-        for (var i = 0; i < _bitrateSamples.Length; i++)
+        var max = Math.Max(1e-9, _bitrateSamples.Max());
+        var points = new PointCollection();
+        if (_bitrateSamples.Count == 1)
         {
-            var x = i * BitrateChartWidth / (_bitrateSamples.Length - 1);
             var y = BitrateChartHeight - 1 -
-                    _bitrateSamples[i] / max * (BitrateChartHeight - 2);
-            points.Add(new Point(x, y));
+                    _bitrateSamples[0] / max * (BitrateChartHeight - 2);
+            points.Add(new Point(0, y));
+            points.Add(new Point(BitrateChartWidth, y));
+        }
+        else
+        {
+            for (var i = 0; i < _bitrateSamples.Count; i++)
+            {
+                var x = i * BitrateChartWidth / (_bitrateSamples.Count - 1);
+                var y = BitrateChartHeight - 1 -
+                        _bitrateSamples[i] / max * (BitrateChartHeight - 2);
+                points.Add(new Point(x, y));
+            }
         }
 
         BitrateLine.Points = points;
+        BitrateMaxText.Text = $"max {BitrateUnits.Format(max, scale)}";
     }
 
     private void OnCapabilitiesChanged(SessionCapabilities capabilities)

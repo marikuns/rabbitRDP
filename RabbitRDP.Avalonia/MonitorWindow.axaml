@@ -103,13 +103,17 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <Canvas Width="170" Height="28" ClipToBounds="True" VerticalAlignment="Center">
-                <Polyline x:Name="BitrateLine" Stroke="{StaticResource Accent}"
-                          StrokeThickness="1.5" Points="0,28 170,28" />
-              </Canvas>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="BitrateMaxText" FontSize="9"
+                           Foreground="{StaticResource Muted}" Text="max --" />
+                <Canvas Width="170" Height="28" ClipToBounds="True">
+                  <Polyline x:Name="BitrateLine" Stroke="{StaticResource Accent}"
+                            StrokeThickness="1.5" Points="0,28 170,28" />
+                </Canvas>
+              </StackPanel>
               <TextBlock x:Name="BitrateText" Grid.Column="1" Margin="10,0,0,0"
                          FontSize="10.5" Foreground="{StaticResource Muted}"
-                         VerticalAlignment="Center" Text="0.0 Mbit/s" />
+                         VerticalAlignment="Center" Text="0 bit/s" />
             </Grid>
           </StackPanel>
         </Border>
