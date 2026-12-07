@@ -56,6 +56,8 @@ public sealed partial class MonitorWindow : Window
     private WindowPixels _savedPixels;
     private PixelRect? _pendingPixels;
     private bool _pendingFullscreen;
+    private bool _syncingFullscreenState;
+    private bool _fullscreenReapplyScheduled;
     private long _lastFrameVersion = -1;
     private WriteableBitmap? _lastBitmap;
     private int _sourceWidth = -1, _sourceHeight = -1;
@@ -182,6 +184,7 @@ public sealed partial class MonitorWindow : Window
             ReleaseAllKeys();
             _uiTimer.Stop();
             StopConnectionInfoTimer();
+            PropertyChanged -= OnWindowPropertyChanged;
             session.DesktopResized -= OnDesktopResized;
             session.StateChanged -= OnSessionStateChanged;
             session.CursorChanged -= OnCursorChanged;
@@ -196,6 +199,8 @@ public sealed partial class MonitorWindow : Window
         session.StateChanged += OnSessionStateChanged;
         session.CursorChanged += OnCursorChanged;
         session.CapabilitiesChanged += OnCapabilitiesChanged;
+
+        PropertyChanged += OnWindowPropertyChanged;
 
         UpdateCapabilities();
 
@@ -871,6 +876,46 @@ public sealed partial class MonitorWindow : Window
         {
             SetFullscreenState(false);
         }
+    }
+
+    /// <summary>
+    /// The platform can drop WindowState.FullScreen when the window is
+    /// minimized/restored or restored from the taskbar. Keep fullscreen sticky
+    /// until the user explicitly toggles it off.
+    /// </summary>
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != WindowStateProperty || !_fullscreen || _syncingFullscreenState ||
+            _closing)
+            return;
+
+        var state = WindowState;
+        if (state is WindowState.Minimized or WindowState.FullScreen)
+            return;
+
+        if (_fullscreenReapplyScheduled)
+            return;
+
+        _fullscreenReapplyScheduled = true;
+        Log.WriteRaw("DEBUG",
+            $"monitor {_index + 1}: external window state {state} while fullscreen; reapplying");
+        Dispatcher.UIThread.Post(() =>
+        {
+            _fullscreenReapplyScheduled = false;
+            if (_closing || !_fullscreen || WindowState == WindowState.Minimized ||
+                WindowState == WindowState.FullScreen)
+                return;
+
+            _syncingFullscreenState = true;
+            try
+            {
+                WindowState = WindowState.FullScreen;
+            }
+            finally
+            {
+                _syncingFullscreenState = false;
+            }
+        }, DispatcherPriority.Background);
     }
 
     private void ApplyPendingFullscreen()
