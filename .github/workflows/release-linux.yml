@@ -1,0 +1,53 @@
+name: Release Linux
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (e.g. v0.26.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: Linux artifacts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config ca-certificates \
+            freerdp3-dev libwinpr3-dev \
+            libavcodec-dev libavutil-dev libswresample-dev libswscale-dev \
+            libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build native shim
+        run: bash native/build.sh
+
+      - name: Package native runtime and Linux release
+        run: |
+          chmod +x tools/pack-native.sh tools/build-release-linux.sh
+          tools/pack-native.sh --skip-native
+          tools/build-release-linux.sh --skip-native --appimage
+
+      - name: Upload to the draft release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          draft: true
+          files: |
+            dist/*.tar.gz
+            dist/*.AppImage
