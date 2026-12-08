@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 using RabbitRDP.Controls;
+using RabbitRDP.Licensing;
 using RabbitRDP.Localization;
 using Rdp.Shared;
 
@@ -26,7 +27,7 @@ public sealed partial class GlobalSettingsWindow : Window
 
     /// <summary>Parameterless constructor for the XAML runtime loader.</summary>
     public GlobalSettingsWindow()
-        : this(new AppController(System.IO.Path.Combine(AppContext.BaseDirectory, "config.json"))) { }
+        : this(new AppController(AppPaths.ResolveConfigPath())) { }
 
     public GlobalSettingsWindow(AppController controller)
     {
@@ -36,6 +37,10 @@ public sealed partial class GlobalSettingsWindow : Window
         _controller = controller;
         AutoConnectCheck.IsChecked = controller.Root.AutoConnectLast;
         DebugPreviewCheck.IsChecked = controller.Root.DebugPreview;
+        AutoUpdateCheck.IsChecked = controller.Root.AutoUpdate;
+        var paid = LicenseRuntime.State.IsPaid;
+        AutoUpdateCard.IsVisible = paid;
+        AutoUpdateHint.IsVisible = paid;
         BuildLanguageOptions(controller.Root.Language);
         _buttons = ControlBarButtonCatalog.Normalize(controller.Root.ControlBarButtons);
         _hotkeys = HotkeyCatalog.Normalize(controller.Root.Hotkeys);
@@ -381,6 +386,8 @@ public sealed partial class GlobalSettingsWindow : Window
     {
         _controller.Root.AutoConnectLast = AutoConnectCheck.IsChecked == true;
         _controller.Root.DebugPreview = DebugPreviewCheck.IsChecked == true;
+        if (LicenseRuntime.State.IsPaid)
+            _controller.Root.AutoUpdate = AutoUpdateCheck.IsChecked == true;
         if (LanguageCombo.SelectedItem is LanguageOption language)
         {
             _controller.Root.Language = language.Code;
@@ -391,6 +398,7 @@ public sealed partial class GlobalSettingsWindow : Window
         _controller.SaveRoot();
         _controller.ApplyControlBarButtons();
         _controller.ApplyDebugPreview(_controller.Root.DebugPreview);
+        UpdateRuntime.Refresh();
 
         Log.WriteRaw("INFO",
             $"global settings: autoConnectLast={_controller.Root.AutoConnectLast}, " +

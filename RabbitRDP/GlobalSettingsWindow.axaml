@@ -63,6 +63,18 @@
             <TextBlock Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
                        Margin="0,0,0,14"
                        Text="{loc:Tr 'Окно отладки показывает миниатюру всего удалённого стола, счётчики кадров и раскладку.'}" />
+
+            <Border x:Name="AutoUpdateCard" IsVisible="False"
+                    Background="{StaticResource Surface}" CornerRadius="9"
+                    BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                    Padding="14,12" Margin="0,0,0,14">
+              <CheckBox x:Name="AutoUpdateCheck" Theme="{StaticResource DarkCheckBox}"
+                        Content="{loc:Tr 'Автоматически проверять обновления (Pro/VIP)'}" />
+            </Border>
+            <TextBlock x:Name="AutoUpdateHint" IsVisible="False"
+                       Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
+                       Margin="0,0,0,14"
+                       Text="{loc:Tr 'Проверка выполняется при запуске и раз в сутки. Скачивание начинается только после нажатия бейджа «Обновить».'}" />
           </StackPanel>
         </ScrollViewer>
 

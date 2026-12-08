@@ -6,6 +6,8 @@ using Avalonia.Media;
 using Avalonia.VisualTree;
 using RabbitRDP.Licensing;
 using RabbitRDP.Localization;
+using RabbitRDP.Updates;
+using Rdp.Shared;
 
 namespace RabbitRDP.Controls;
 
@@ -59,6 +61,27 @@ public partial class ChromeHeader : UserControl
         set => SupportPanel.IsVisible = value;
     }
 
+    /// <summary>Shows the update badge when a paid licence has a new release.</summary>
+    public bool ShowUpdateBadge
+    {
+        get => _showUpdateBadge;
+        set
+        {
+            _showUpdateBadge = value;
+            if (!value)
+                UpdateBadge.IsVisible = false;
+            else
+                UpdateBadgeState();
+            if (_window is not null)
+                SetUpdateSubscription(value);
+        }
+    }
+
+    private bool _showUpdateBadge;
+    private bool _updateSubscribed;
+
+    public void RefreshUpdateBadge() => UpdateBadgeState();
+
     private void OnLoaded(object? sender, RoutedEventArgs e)
     {
         _window = TopLevel.GetTopLevel(this) as Window;
@@ -69,16 +92,31 @@ public partial class ChromeHeader : UserControl
         MaximizeButton.IsVisible = _canResize;
         _window.PropertyChanged += OnWindowPropertyChanged;
         LicenseRuntime.Changed += UpdateTierBadge;
+        SetUpdateSubscription(_showUpdateBadge);
         UpdateTierBadge();
+        UpdateBadgeState();
         UpdateMaximizeButton();
     }
 
     private void OnUnloaded(object? sender, RoutedEventArgs e)
     {
         LicenseRuntime.Changed -= UpdateTierBadge;
+        SetUpdateSubscription(false);
         if (_window is not null)
             _window.PropertyChanged -= OnWindowPropertyChanged;
         _window = null;
+    }
+
+    private void SetUpdateSubscription(bool subscribe)
+    {
+        if (_updateSubscribed == subscribe)
+            return;
+
+        if (subscribe)
+            UpdateRuntime.Changed += UpdateBadgeState;
+        else
+            UpdateRuntime.Changed -= UpdateBadgeState;
+        _updateSubscribed = subscribe;
     }
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -145,6 +183,65 @@ public partial class ChromeHeader : UserControl
             source = source.GetVisualParent();
         }
         return null;
+    }
+
+    private void UpdateBadgeState()
+    {
+        if (!_showUpdateBadge || !UpdateRuntime.IsInitialized)
+        {
+            UpdateBadge.IsVisible = false;
+            return;
+        }
+
+        var snapshot = UpdateRuntime.Snapshot;
+        if (!snapshot.ShowsBadge)
+        {
+            UpdateBadge.IsVisible = false;
+            return;
+        }
+
+        UpdateBadge.IsVisible = true;
+        switch (snapshot.Phase)
+        {
+            case UpdatePhase.Downloading:
+                UpdateBadgeText.Text = Loc.F("Обновление {0}%", Math.Round(snapshot.Progress));
+                ToolTip.SetTip(UpdateBadge,
+                    Loc.F("Скачивается обновление {0}.", snapshot.Version ?? ""));
+                break;
+
+            case UpdatePhase.Ready:
+                UpdateBadgeText.Text = Loc.T("Перезапустить");
+                ToolTip.SetTip(UpdateBadge, Loc.F(
+                    "Версия {0} скачана. Нажмите, чтобы перезапустить RabbitRDP.",
+                    snapshot.Version ?? ""));
+                break;
+
+            case UpdatePhase.Failed:
+                UpdateBadgeText.Text = Loc.T("Обновить");
+                ToolTip.SetTip(UpdateBadge, Loc.F(
+                    "Не удалось скачать обновление: {0}", snapshot.Error ?? ""));
+                break;
+
+            default:
+                UpdateBadgeText.Text = Loc.T("Обновить");
+                ToolTip.SetTip(UpdateBadge, Loc.F(
+                    "Доступна версия {0}. Нажмите, чтобы скачать.",
+                    snapshot.Version ?? ""));
+                break;
+        }
+    }
+
+    private async void UpdateBadge_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var owner = TopLevel.GetTopLevel(this) as Window ?? _window;
+            await UpdateRuntime.RequestUpdateAsync(owner);
+        }
+        catch (Exception exception)
+        {
+            Log.WriteRaw("WARN", $"update: badge action failed: {exception.Message}");
+        }
     }
 
     private void Boosty_Click(object? sender, RoutedEventArgs e) =>

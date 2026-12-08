@@ -101,7 +101,7 @@ public sealed partial class SettingsWindow : Window
 
     /// <summary>Parameterless constructor for the XAML runtime loader.</summary>
     public SettingsWindow()
-        : this(new AppController(System.IO.Path.Combine(AppContext.BaseDirectory, "config.json")),
+        : this(new AppController(AppPaths.ResolveConfigPath()),
                new ConnectionProfile()) { }
 
     public SettingsWindow(AppController controller, ConnectionProfile target)

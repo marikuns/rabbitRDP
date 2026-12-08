@@ -55,6 +55,7 @@ public static class Icons
     public const Symbol Heart = Symbol.Heart;
     public const Symbol Send = Symbol.Send;
     public const Symbol Link = Symbol.Link;
+    public const Symbol Update = Symbol.ArrowSync;
 
     // dialogs / status
     public const Symbol Keyboard = Symbol.Keyboard;

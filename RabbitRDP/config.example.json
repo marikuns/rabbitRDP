@@ -1,6 +1,7 @@
 ﻿{
   "lastConnection": "My server",
   "debugPreview": false,
+  "autoUpdate": true,
   "language": "",
   "controlBarButtons": [
     { "id": "connections", "visible": true },

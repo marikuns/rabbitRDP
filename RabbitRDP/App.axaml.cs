@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -35,6 +34,15 @@ public partial class App : Application
             var controller = new AppController(ConfigPath());
             Loc.Initialize(controller.Root.Language);
             MonitorWindow.Controller = controller;
+
+            var updateCoordinator = new UpdateCoordinator(controller, desktop);
+            UpdateRuntime.Initialize(updateCoordinator);
+            updateCoordinator.Start();
+            desktop.Exit += (_, _) =>
+            {
+                UpdateRuntime.Shutdown();
+                updateCoordinator.Dispose();
+            };
 
             // persist the last geometry/fullscreen state even if the debounce timer
             // has not fired before the user quits
@@ -128,24 +136,7 @@ public partial class App : Application
         return null;
     }
 
-    private static string ConfigPath()
-    {
-        var configPath = Path.Combine(AppContext.BaseDirectory, "config.json");
-        var examplePath = Path.Combine(AppContext.BaseDirectory, "config.example.json");
-        if (!File.Exists(configPath) && File.Exists(examplePath))
-        {
-            try
-            {
-                File.Copy(examplePath, configPath);
-            }
-            catch
-            {
-                // ignore: the manager starts with an empty list
-            }
-        }
-
-        return configPath;
-    }
+    private static string ConfigPath() => AppPaths.ResolveConfigPath();
 
     private static void InitializeLicense()
     {

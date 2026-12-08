@@ -100,9 +100,21 @@ powershell -File tools\install-shortcut.ps1 -AppDir .\dist\RabbitRDP-0.25.0
 # remove: -Remove
 ```
 
-Settings live in `config.json` next to the exe (created from `config.example.json` on
-first run; an existing file is never overwritten on update). Profiles can be moved
-together with this folder.
+Settings live in `config.json` in the per-user application-data directory:
+`%APPDATA%\rabbitRDP\config.json` on Windows and
+`~/.config/rabbitRDP/config.json` on Linux. A legacy portable `config.json` from the
+program folder is migrated on first launch; `config.example.json` is copied there when
+no config exists yet. Profiles can be moved together with this file.
+
+### Automatic updates
+
+Pro and VIP keys get an update badge in the connection manager. The client checks the
+latest stable GitHub release at startup and once a day; Free stays fully offline. The
+badge shows **Update** when a newer version exists. Clicking it downloads the matching
+package (Windows zip, Linux tar.gz or AppImage), verifies its GitHub SHA-256 digest and
+offers to restart. If the restart is postponed, the prepared update is installed on the
+next normal exit. `config.json` and the license store are never touched. The global
+settings have an **Check for updates automatically (Pro/VIP)** switch.
 
 ### Interface language
 

@@ -48,6 +48,7 @@ public sealed partial class ConnectionsWindow : Window
         _startupMode = startupMode;
         _openInstance = this;
         Header.ShowSupportLinks = true;
+        Header.ShowUpdateBadge = true;
         ApplyTexts();
 
         Closed += (_, _) =>
@@ -66,8 +67,7 @@ public sealed partial class ConnectionsWindow : Window
         RefreshLicense();
     }
 
-    private static string DefaultConfigPath() =>
-        System.IO.Path.Combine(AppContext.BaseDirectory, "config.json");
+    private static string DefaultConfigPath() => AppPaths.ResolveConfigPath();
 
     private static string AppVersion()
     {
@@ -105,6 +105,7 @@ public sealed partial class ConnectionsWindow : Window
         ApplyTexts();
         RefreshLicense();
         RefreshList();
+        Header.RefreshUpdateBadge();
     });
 
     private void ApplyTexts()

@@ -275,6 +275,19 @@
     "{0}: отключено в профиле": "{0}: disabled in the profile",
     "{0}: сервер не поддерживает": "{0}: not supported by the server",
     "{0}: ожидание подключения": "{0}: waiting for the connection",
-    "{0}: не реализовано в клиенте": "{0}: not implemented in the client"
+    "{0}: не реализовано в клиенте": "{0}: not implemented in the client",
+    "Автоматически проверять обновления (Pro/VIP)": "Check for updates automatically (Pro/VIP)",
+    "Проверка выполняется при запуске и раз в сутки. Скачивание начинается только после нажатия бейджа «Обновить».": "Checks run at startup and once a day. Download starts only after you click the Update badge.",
+    "Обновить": "Update",
+    "Перезапустить": "Restart",
+    "Обновление {0}%": "Updating {0}%",
+    "Скачивается обновление {0}.": "Downloading update {0}.",
+    "Версия {0} скачана. Нажмите, чтобы перезапустить RabbitRDP.": "Version {0} is ready. Click to restart RabbitRDP.",
+    "Не удалось скачать обновление: {0}": "Could not download the update: {0}",
+    "Доступна версия {0}. Нажмите, чтобы скачать.": "Version {0} is available. Click to download.",
+    "Обновление {0} готово. Перезапуск разорвёт активную RDP-сессию. Перезапустить сейчас?": "Update {0} is ready. Restarting will disconnect the active RDP session. Restart now?",
+    "Обновление {0} готово. Перезапустить RabbitRDP сейчас?": "Update {0} is ready. Restart RabbitRDP now?",
+    "Не удалось запустить установку обновления: {0}": "Could not start the update installer: {0}",
+    "Нет прав на запись в папку программы. Скачайте обновление вручную со страницы релиза.": "The application folder is not writable. Download the update manually from the release page."
   }
 }

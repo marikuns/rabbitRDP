@@ -140,6 +140,8 @@ public sealed class AppConfig
     public bool AutoConnectLast { get; set; }
     /// <summary>Global: show the debug preview window (thumbnail of the whole frame, Ctrl+Shift+F12).</summary>
     public bool DebugPreview { get; set; }
+    /// <summary>Global: check GitHub for updates (Pro/VIP only); enabled by default.</summary>
+    public bool AutoUpdate { get; set; } = true;
     /// <summary>Global UI language code (e.g. "en", "ru"); empty = system auto selection.</summary>
     public string Language { get; set; } = "";
     /// <summary>Global: ordered control-bar buttons with visibility (absent = defaults).</summary>
