@@ -49,5 +49,5 @@ jobs:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           draft: true
           files: |
-            dist/*.tar.gz
-            dist/*.AppImage
+            dist/RabbitRDP-*.tar.gz
+            dist/RabbitRDP-*.AppImage
