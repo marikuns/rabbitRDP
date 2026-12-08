@@ -3,6 +3,7 @@ using RabbitRDP.Licensing;
 using RabbitRDP.LicenseServer;
 using RabbitRDP.LicenseServer.Api;
 using RabbitRDP.LicenseServer.Data;
+using RabbitRDP.LicenseServer.Mail;
 using RabbitRDP.LicenseServer.Security;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,6 +30,15 @@ builder.Services.AddSingleton(sp =>
     options.AdminToken = SecretOrAlias(options.AdminToken, "SUPERRDP_ADMIN_TOKEN");
     options.WebhookSecret = SecretOrAlias(options.WebhookSecret, "SUPERRDP_WEBHOOK_SECRET");
 
+    // Tribute, Telegram and SMTP are optional: without them the server still issues
+    // keys, but the corresponding delivery channel stays disabled.
+    options.Tribute ??= new TributeOptions();
+    options.Telegram ??= new TelegramOptions();
+    options.Smtp ??= new SmtpOptions();
+    options.Tribute.ApiKey = SecretOrAlias(options.Tribute.ApiKey, "SUPERRDP_TRIBUTE_API_KEY");
+    options.Telegram.BotToken = SecretOrAlias(options.Telegram.BotToken, "SUPERRDP_TELEGRAM_BOT_TOKEN");
+    options.Smtp.Password = SecretOrAlias(options.Smtp.Password, "SUPERRDP_SMTP_PASSWORD");
+
     var development = environment.IsDevelopment();
     options.AdminToken = RequireSecret(options.AdminToken, "SUPERRDP_ADMIN_TOKEN", development,
         "superrdp-development-admin");
@@ -52,6 +62,13 @@ builder.Services.AddSingleton(sp =>
     return new LicenseIssuer(key, options.SigningKeyId);
 });
 
+// Optional delivery channel: without SMTP keys stay in the admin panel and on /key/.
+builder.Services.AddSingleton<IKeyMailer>(sp =>
+{
+    var options = sp.GetRequiredService<LicenseServerOptions>();
+    return options.Smtp.IsConfigured ? new SmtpKeyMailer(options.Smtp) : new NullKeyMailer();
+});
+
 var app = builder.Build();
 
 // Fail fast on missing configuration or an unreadable signing key.
@@ -59,14 +76,22 @@ var startupOptions = app.Services.GetRequiredService<LicenseServerOptions>();
 var startupIssuer = app.Services.GetRequiredService<LicenseIssuer>();
 Console.Error.WriteLine($"license database: {startupOptions.DatabasePath}");
 Console.Error.WriteLine($"signing key: {startupOptions.SigningKeyPath} (kid={startupIssuer.Kid})");
+Console.Error.WriteLine(
+    $"tribute webhook: {(string.IsNullOrWhiteSpace(startupOptions.Tribute.ApiKey) ? "disabled" : "enabled")}");
+Console.Error.WriteLine(
+    $"telegram login: {(string.IsNullOrWhiteSpace(startupOptions.Telegram.BotToken) || string.IsNullOrWhiteSpace(startupOptions.Telegram.BotUsername) ? "disabled" : "enabled")}");
+Console.Error.WriteLine(
+    $"smtp: {(startupOptions.Smtp.IsConfigured ? "enabled" : "disabled")}");
 ValidateSigningKey(startupIssuer);
 
-// "/admin" -> "/admin/" so relative asset URLs resolve under the panel path.
+// "/admin" -> "/admin/" and "/key" -> "/key/" so relative asset URLs resolve.
 app.Use((context, next) =>
 {
-    if (context.Request.Path.Equals("/admin", StringComparison.OrdinalIgnoreCase))
+    var path = context.Request.Path;
+    if (path.Equals("/admin", StringComparison.OrdinalIgnoreCase) ||
+        path.Equals("/key", StringComparison.OrdinalIgnoreCase))
     {
-        context.Response.Redirect("/admin/");
+        context.Response.Redirect($"{path.Value}/");
         return Task.CompletedTask;
     }
     return next();
@@ -87,6 +112,8 @@ app.MapGet("/health", () => Results.Ok(new
 
 app.MapAdminEndpoints();
 app.MapPaymentEndpoints();
+app.MapTributeEndpoints();
+app.MapPublicEndpoints();
 
 app.Run();
 

@@ -120,9 +120,20 @@ public sealed class KeyIssuanceTests
             $"/v1/admin/keys/{donationId}", null);
 
         Assert.Equal(200, status);
-        Assert.Equal(donationId, body.GetProperty("donation").GetProperty("id").GetString());
+        var donation = body.GetProperty("donation");
+        Assert.Equal(donationId, donation.GetProperty("id").GetString());
         Assert.True(body.GetProperty("audit").GetArrayLength() >= 1);
-        Assert.DoesNotContain("hwid", body.ToString(), StringComparison.OrdinalIgnoreCase);
+
+        // The key is returned now, so check the signed payload for absent HWID fields
+        // instead of scanning the random signature text.
+        var key = donation.GetProperty("key").GetString();
+        Assert.NotNull(key);
+        var payload = factory.CreateVerifier().Verify(key).Payload;
+        Assert.NotNull(payload);
+        var payloadJson = JsonSerializer.Serialize(payload);
+        Assert.DoesNotContain("hwid", payloadJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("seats", payloadJson, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("offlineUntil", payloadJson, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

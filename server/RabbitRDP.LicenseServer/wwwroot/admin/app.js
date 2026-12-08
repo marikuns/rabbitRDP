@@ -11,6 +11,7 @@
     let editionFilter = "";
     let searchTimer = null;
     let lastKey = "";
+    let currentDonationId = "";
 
     const $ = (id) => document.getElementById(id);
 
@@ -41,7 +42,15 @@
     const sourceLabel = (source) => ({
         admin: "Админка",
         webhook: "Оплата",
+        tribute: "Tribute",
+        "tribute-donation": "Tribute · донат",
     }[source] || source || "—");
+
+    /** Only rouble amounts are comparable; other currencies are shown as a dash. */
+    const amountLabel = (donation) => {
+        const currency = (donation.currency || "rub").toLowerCase();
+        return currency === "rub" ? money(donation.amountRub) : "—";
+    };
 
     async function api(path, options = {}) {
         const headers = Object.assign({}, options.headers);
@@ -147,7 +156,8 @@
                 <td class="id" title="${esc(item.id)}">${esc(shortId(item.id))}</td>
                 <td>${esc(item.email || "—")}</td>
                 <td>${editionBadge(item.edition)}</td>
-                <td class="mono">${esc(money(item.amountRub))}</td>
+                <td>${item.hasKey ? '<span class="badge active">есть</span>' : '<span class="muted">—</span>'}</td>
+                <td class="mono">${esc(amountLabel(item))}</td>
                 <td>${esc(sourceLabel(item.source))}</td>
                 <td>${esc(fmtDate(item.createdAt))}</td>
                 <td class="actions"><button class="ghost" data-open="${esc(item.id)}">Открыть</button></td>`;
@@ -181,6 +191,7 @@
 
     function renderDetail(data) {
         const donation = data.donation || {};
+        currentDonationId = donation.id || "";
         $("detail-id").textContent = donation.id || "";
 
         const audit = (data.audit || []).map((entry) => `
@@ -189,15 +200,49 @@
                 <span class="when">${esc(fmtDate(entry.at))}</span>
             </li>`).join("");
 
+        const telegram = donation.telegram
+            ? `${donation.telegram.username ? "@" + esc(donation.telegram.username) + " · " : ""}${esc(donation.telegram.id)}`
+            : "—";
+
+        const mailed = donation.emailedAt
+            ? esc(fmtDate(donation.emailedAt))
+            : (donation.key ? "не отправлялось" : "—");
+
+        const keySection = donation.key
+            ? `<div class="key-row">
+                   <code id="detail-key">${esc(donation.key)}</code>
+                   <button class="ghost" data-copy-key>Копировать</button>
+               </div>
+               <div class="inline-form">
+                   <input id="email-input" type="email" placeholder="адрес для письма"
+                          value="${esc(donation.email || "")}" autocomplete="off" />
+                   <button class="ghost" data-email>Отправить письмо</button>
+               </div>`
+            : `<p class="muted">Ключ не выпущен. Выберите редакцию и выпустите его вручную.</p>
+               <div class="inline-form">
+                   <select id="issue-edition-detail">
+                       <option value="pro">Pro</option>
+                       <option value="vip">VIP</option>
+                   </select>
+                   <button class="primary" data-issue>Выпустить ключ</button>
+               </div>`;
+
         $("detail-body").innerHTML = `
             <div class="detail-grid">
                 <div class="field"><span>Редакция</span>${editionBadge(donation.edition)}</div>
                 <div class="field"><span>Email</span>${esc(donation.email || "—")}</div>
-                <div class="field"><span>Сумма</span>${esc(money(donation.amountRub))}</div>
+                <div class="field"><span>Сумма</span>${esc(amountLabel(donation))}</div>
                 <div class="field"><span>Источник</span>${esc(sourceLabel(donation.source))}</div>
                 <div class="field"><span>Платёж</span>${esc(donation.paymentId || "—")}</div>
                 <div class="field"><span>Выдан</span>${esc(fmtDate(donation.createdAt))}</div>
+                <div class="field"><span>Товар</span>${esc(donation.productName || "—")}</div>
+                <div class="field"><span>Telegram</span>${telegram}</div>
+                <div class="field"><span>Письмо</span>${mailed}</div>
             </div>
+            <section class="detail-section">
+                <h3>Ключ</h3>
+                ${keySection}
+            </section>
             <section>
                 <h3>Аудит</h3>
                 ${audit ? `<ul class="audit-list">${audit}</ul>` : '<p class="muted">Записей нет.</p>'}
@@ -229,6 +274,25 @@
             errorEl.textContent = error.message;
             errorEl.classList.remove("hidden");
         }
+    }
+
+    async function issueForRecord(edition) {
+        await api("/v1/admin/keys/" + encodeURIComponent(currentDonationId) + "/issue", {
+            method: "POST",
+            body: JSON.stringify({ edition }),
+        });
+        toast("Ключ выпущен.", "ok");
+        await Promise.all([loadStats(), loadDonations(), openDetail(currentDonationId)]);
+    }
+
+    async function sendKeyEmail(email) {
+        const result = await api(
+            "/v1/admin/keys/" + encodeURIComponent(currentDonationId) + "/email", {
+                method: "POST",
+                body: JSON.stringify({ email: email || null }),
+            });
+        toast("Письмо отправлено на " + result.email, "ok");
+        await openDetail(currentDonationId);
     }
 
     function bind() {
@@ -293,6 +357,38 @@
         $("donations").addEventListener("click", (event) => {
             const button = event.target.closest("[data-open]");
             if (button) openDetail(button.dataset.open);
+        });
+
+        $("detail-body").addEventListener("click", async (event) => {
+            const copy = event.target.closest("[data-copy-key]");
+            if (copy) {
+                try {
+                    await navigator.clipboard.writeText($("detail-key").textContent || "");
+                    toast("Ключ скопирован.", "ok");
+                } catch {
+                    toast("Не удалось скопировать — выделите ключ вручную.", "bad");
+                }
+                return;
+            }
+
+            const issue = event.target.closest("[data-issue]");
+            if (issue) {
+                try {
+                    await issueForRecord($("issue-edition-detail").value);
+                } catch (error) {
+                    handleError(error);
+                }
+                return;
+            }
+
+            const emailButton = event.target.closest("[data-email]");
+            if (emailButton) {
+                try {
+                    await sendKeyEmail($("email-input").value.trim());
+                } catch (error) {
+                    handleError(error);
+                }
+            }
         });
 
         $("copy-key").addEventListener("click", async () => {

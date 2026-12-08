@@ -4,6 +4,11 @@
 вызова. Ключи проверяются клиентом офлайн; сервер не знает об устройствах,
 активациях и HWID. Сервер входит в AGPL-публикацию.
 
+Оплата приходит через Tribute (цифровые товары и разовые донаты), выпущенный ключ
+сохраняется и доступен администратору и покупателю на странице `/key/` после входа
+через Telegram. Ключ дополнительно уходит на email, если адрес известен и настроен
+SMTP.
+
 - Платформа: ASP.NET Core minimal API, `net8.0`.
 - Публичный адрес API: **`https://lic.rabbitrdp.ru`** (health: `/health`, админка: `/admin`).
 - Хранилище: SQLite (`Microsoft.Data.Sqlite`), файл по умолчанию `data/license-server.db`.
@@ -84,7 +89,10 @@ powershell -ExecutionPolicy Bypass -File .\start-server.ps1
 - список донатов с поиском по ID/email и фильтром по редакции;
 - выпуск ключа (email, редакция Pro/VIP, необязательная сумма) с показом ключа
   один раз;
-- карточка доната: email, редакция, сумма, источник, платёж, аудит.
+- карточка доната: email, редакция, сумма, источник, платёж, товар, Telegram,
+  выпущенный ключ с копированием и аудит;
+- выпуск ключа для записи без ключа (нераспознанный товар, старые записи);
+- отправка и повторная отправка ключа на email с отметкой о доставке.
 
 Токен хранится только в `sessionStorage` вкладки и уходит в
 `Authorization: Bearer`. В production рекомендуется закрыть `/admin` вторым слоем
@@ -105,10 +113,27 @@ powershell -ExecutionPolicy Bypass -File .\start-server.ps1
 | `SUPERRDP_SIGNING_KEY_PATH` | Путь к приватному ключу подписи (PEM). По умолчанию `data/signing-key.pem` (`../data/...` в Development). |
 | `SUPERRDP_SIGNING_KID` | Идентификатор активного ключа. По умолчанию `k2026a`. |
 | `LicenseServer__PublicBaseUrl` | Публичный HTTPS-адрес API. По умолчанию `https://lic.rabbitrdp.ru`. |
+| `SUPERRDP_TRIBUTE_API_KEY` | Ключ Tribute API; им проверяется подпись `trbt-signature`. Необязателен — без него вебхук отвечает 503. |
+| `SUPERRDP_TELEGRAM_BOT_TOKEN` | Токен бота для проверки Telegram Login. Необязателен — без него `/key/` объясняет, как получить ключ иначе. |
+| `SUPERRDP_SMTP_PASSWORD` | Пароль SMTP. Необязателен — без SMTP ключ остаётся в админке и на `/key/`. |
 
 Параметры без секретов (`appsettings.json`, секция `LicenseServer`):
-`DatabasePath`, `SigningKeyPath`, `SigningKeyId`, `PublicBaseUrl`, `ProPriceRub`,
-`VipPriceRub`.
+`DatabasePath`, `SigningKeyPath`, `SigningKeyId`, `PublicBaseUrl`, `SiteUrl`,
+`ProPriceRub`, `VipPriceRub`, `Tribute:Products:<id>`, `Telegram:BotUsername`,
+`Telegram:AuthMaxAgeSeconds`, `Smtp:Host`, `Smtp:Port`, `Smtp:User`, `Smtp:From`,
+`Smtp:FromName`, `Smtp:EnableSsl`.
+
+Карта товаров Tribute задаётся в конфигурации без секретов:
+
+```json
+{
+  "LicenseServer": {
+    "Tribute": {
+      "Products": { "456": "vip", "457": "pro" }
+    }
+  }
+}
+```
 
 ## Развёртывание
 
@@ -117,6 +142,8 @@ powershell -ExecutionPolicy Bypass -File .\start-server.ps1
 3. Задайте переменные окружения через systemd/Windows-сервис, не в файле в git.
 4. Поставьте перед приложением HTTPS-прокси (nginx / IIS / Caddy) и включите TLS.
    Публичный hostname — `lic.rabbitrdp.ru`, проксирует на локальный `:5180`.
+   Прокси должен пропускать `/health`, `/webhooks/*`, `/key*` и `/v1/public/*`;
+   `/admin*` и `/v1/admin*` дополнительно закрываются allowlist по IP.
 5. Проверьте `GET https://lic.rabbitrdp.ru/health` — должно вернуться
    `{"status":"ok", ...}` с `publicBaseUrl`.
 
@@ -166,7 +193,11 @@ sqlite3 data/license-server.db ".backup 'backup/license-server-$(Get-Date -Forma
 | Метод | Путь | Назначение |
 | --- | --- | --- |
 | `GET` | `/health` | Состояние, `publicBaseUrl`, `kid`, публичный ключ. |
-| `POST` | `/webhooks/payments/{provider}` | Идемпотентный выпуск по `paymentId`; подпись `X-Signature` = HMAC-SHA256 тела. Публичный URL: `https://lic.rabbitrdp.ru/webhooks/payments/{provider}`. |
+| `POST` | `/webhooks/payments/{provider}` | Идемпотентный выпуск по `paymentId`; подпись `X-Signature` = HMAC-SHA256 тела. |
+| `POST` | `/webhooks/tribute` | Покупки цифровых товаров и разовые донаты Tribute; подпись `trbt-signature` = HMAC-SHA256 тела ключом Tribute API. |
+| `GET` | `/v1/public/telegram/config` | Имя бота для виджета Telegram Login (`botUsername`, `enabled`). |
+| `POST` | `/v1/public/telegram/keys` | Ключи покупателя по подписи Telegram Login. |
+| `GET` | `/key/` | Страница получения ключа (статическая, входит в сборку сервера). |
 
 Админские (`Authorization: Bearer <SUPERRDP_ADMIN_TOKEN>`):
 
@@ -174,17 +205,40 @@ sqlite3 data/license-server.db ".backup 'backup/license-server-$(Get-Date -Forma
 | --- | --- | --- |
 | `POST` | `/v1/admin/keys` | Выпуск ключа Pro/VIP. |
 | `GET` | `/v1/admin/keys` | Список с поиском и фильтром по редакции. |
-| `GET` | `/v1/admin/keys/{id}` | Карточка доната и аудит. |
+| `GET` | `/v1/admin/keys/{id}` | Карточка доната, ключ и аудит. |
+| `POST` | `/v1/admin/keys/{id}/issue` | Выпуск ключа для записи без ключа (`{ "edition": "pro" }`). |
+| `POST` | `/v1/admin/keys/{id}/email` | Отправка или повторная отправка ключа (`{ "email": "..." }` необязателен). |
 | `GET` | `/v1/admin/stats` | Сводка для панели. |
 
 Старые `/v1/trial`, `/v1/activate`, `/v1/refresh`, `/v1/deactivate` и
 `/v1/revocations` удалены и отвечают 404.
 
+## Tribute и страница ключа
+
+1. В кабинете Tribute → Settings → API Keys сгенерируйте ключ и укажите webhook
+   `https://lic.rabbitrdp.ru/webhooks/tribute`. Ключ положите в
+   `SUPERRDP_TRIBUTE_API_KEY`.
+2. Создайте цифровые товары Pro и VIP. Редакция определяется по карте
+   `Tribute:Products`, затем по названию (`VIP`/`Pro`), затем для донатов в рублях —
+   по сумме: не ниже `VipPriceRub` → VIP, не ниже `ProPriceRub` → Pro.
+   Нераспознанная покупка сохраняется без ключа, ключ выпускается из админки.
+3. Создайте бота у @BotFather, задайте `SUPERRDP_TELEGRAM_BOT_TOKEN` и
+   `Telegram:BotUsername`, выполните `/setdomain lic.rabbitrdp.ru`. Покупатель
+   открывает `https://lic.rabbitrdp.ru/key/`, входит через Telegram и видит свои ключи.
+4. В сообщении товара Tribute укажите ссылку `https://lic.rabbitrdp.ru/key/` —
+   Tribute не умеет подставлять уникальный ключ в сообщение товара.
+5. SMTP необязателен: при `Smtp:Host` и `Smtp:From` ключ уходит письмом, если у
+   покупателя известен email (веб-донаты). Без SMTP ключ доступен в админке и на
+   `/key/`.
+
 ## Приватность
 
-- Сервер не хранит HWID, IP-адреса устройств и сырые ключи.
-- Хранятся только email, редакция, сумма, идентификатор платежа и время выпуска.
-- В логах нет ключей и полных платёжных данных.
+- Сервер не хранит HWID, IP-адреса устройств и приватный ключ подписи.
+- Хранятся email, редакция, сумма, идентификатор платежа, Telegram-идентификатор,
+  название товара и выпущенный ключ.
+- Ключ хранится, чтобы администратор мог показать его, скопировать и отправить
+  повторно; ключ даёт только косметические функции и не является DRM.
+- В логах нет ключей, токенов и полных платёжных данных.
 
 ## Тесты
 

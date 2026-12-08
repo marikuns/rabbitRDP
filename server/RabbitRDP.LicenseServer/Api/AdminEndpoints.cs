@@ -1,4 +1,5 @@
 using RabbitRDP.LicenseServer.Data;
+using RabbitRDP.LicenseServer.Mail;
 using RabbitRDP.LicenseServer.Security;
 
 namespace RabbitRDP.LicenseServer.Api;
@@ -10,6 +11,8 @@ public static class AdminEndpoints
         app.MapPost("/v1/admin/keys", HandleIssue);
         app.MapGet("/v1/admin/keys", HandleList);
         app.MapGet("/v1/admin/keys/{id}", HandleStatus);
+        app.MapPost("/v1/admin/keys/{id}/issue", HandleIssueFor);
+        app.MapPost("/v1/admin/keys/{id}/email", HandleEmail);
         app.MapGet("/v1/admin/stats", HandleStats);
     }
 
@@ -35,6 +38,7 @@ public static class AdminEndpoints
         var now = ApiResults.Now();
         var donation = repository.Create(request.Email!.Trim(), edition, null, amount, "admin", now);
         var key = issuer.Issue(donation, now);
+        repository.SetIssued(donation.Id, edition, key, now);
 
         return Results.Ok(new
         {
@@ -67,6 +71,11 @@ public static class AdminEndpoints
                 amountRub = donation.AmountRub,
                 source = donation.Source,
                 createdAt = donation.CreatedAt,
+                hasKey = !string.IsNullOrWhiteSpace(donation.LicenseKey),
+                productName = donation.ProductName,
+                currency = donation.Currency,
+                telegramUsername = donation.TelegramUsername,
+                emailedAt = donation.EmailedAt,
             })
             .ToList();
 
@@ -125,9 +134,104 @@ public static class AdminEndpoints
                 amountRub = donation.AmountRub,
                 source = donation.Source,
                 createdAt = donation.CreatedAt,
+                key = donation.LicenseKey,
+                productName = donation.ProductName,
+                currency = donation.Currency,
+                telegram = donation.TelegramUserId is null
+                    ? null
+                    : new
+                    {
+                        id = donation.TelegramUserId,
+                        username = donation.TelegramUsername,
+                    },
+                emailedAt = donation.EmailedAt,
             },
             audit,
             serverTime = ApiResults.Now(),
+        });
+    }
+
+    private static IResult HandleIssueFor(string id, AdminIssueForKeyRequest request,
+        HttpContext context, LicenseRepository repository, LicenseIssuer issuer,
+        LicenseServerOptions options)
+    {
+        if (!AdminAuth.IsAuthorized(context, options.AdminToken))
+            return ApiResults.Error("unauthorized", "Требуется токен администратора.", 401);
+
+        var donation = repository.FindById(id);
+        if (donation is null)
+            return ApiResults.Error("donation_not_found", "Запись не найдена.", 404);
+
+        if (!string.IsNullOrWhiteSpace(donation.LicenseKey))
+            return ApiResults.Error("key_exists", "Ключ для этой записи уже выпущен.", 409);
+
+        var edition = string.IsNullOrWhiteSpace(request.Edition)
+            ? donation.Edition
+            : request.Edition.Trim();
+        if (!ApiResults.IsValidEdition(edition))
+            return ApiResults.Error("bad_edition", "Поддерживаются редакции pro и vip.", 400);
+
+        var now = ApiResults.Now();
+        var key = issuer.Issue(donation with { Edition = edition }, now);
+        if (!repository.SetIssued(donation.Id, edition, key, now))
+            return ApiResults.Error("key_exists", "Ключ для этой записи уже выпущен.", 409);
+
+        return Results.Ok(new
+        {
+            key,
+            donationId = donation.Id,
+            edition,
+            serverTime = now,
+        });
+    }
+
+    private static async Task<IResult> HandleEmail(string id, AdminEmailRequest request,
+        HttpContext context, LicenseRepository repository, IKeyMailer mailer,
+        LicenseServerOptions options)
+    {
+        if (!AdminAuth.IsAuthorized(context, options.AdminToken))
+            return ApiResults.Error("unauthorized", "Требуется токен администратора.", 401);
+
+        if (!mailer.IsConfigured)
+            return ApiResults.Error("smtp_not_configured", "SMTP не настроен.", 409);
+
+        var donation = repository.FindById(id);
+        if (donation is null)
+            return ApiResults.Error("donation_not_found", "Запись не найдена.", 404);
+
+        if (string.IsNullOrWhiteSpace(donation.LicenseKey))
+            return ApiResults.Error("no_key", "Сначала выпустите ключ.", 409);
+
+        var target = string.IsNullOrWhiteSpace(request.Email)
+            ? donation.Email
+            : request.Email.Trim();
+        if (!ApiResults.IsValidEmail(target))
+            return ApiResults.Error("bad_email", "Укажите корректный email.", 400);
+
+        var now = ApiResults.Now();
+        if (!string.Equals(target, donation.Email, StringComparison.OrdinalIgnoreCase))
+            repository.UpdateEmail(donation.Id, target);
+
+        var record = donation with { Email = target };
+        try
+        {
+            await mailer.SendKeyAsync(KeyDelivery.Message(record, options));
+        }
+        catch (Exception exception)
+        {
+            repository.Audit(donation.Id, "email-failed", exception.GetType().Name, now);
+            return ApiResults.Error("email_failed", "Не удалось отправить письмо.", 502);
+        }
+
+        repository.SetEmailedAt(donation.Id, now);
+        repository.Audit(donation.Id, "email-sent", KeyDelivery.Mask(target), now);
+
+        return Results.Ok(new
+        {
+            status = "sent",
+            email = target,
+            emailedAt = now,
+            serverTime = now,
         });
     }
 

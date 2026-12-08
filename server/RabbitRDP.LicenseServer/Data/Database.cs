@@ -5,6 +5,17 @@ namespace RabbitRDP.LicenseServer.Data;
 /// <summary>SQLite database with an idempotent schema bootstrap.</summary>
 public sealed class Database
 {
+    /// <summary>Columns added after the first release; each is created only when missing.</summary>
+    private static readonly (string Name, string Definition)[] DonationColumns =
+    {
+        ("license_key", "TEXT NULL"),
+        ("telegram_user_id", "INTEGER NULL"),
+        ("telegram_username", "TEXT NULL"),
+        ("product_name", "TEXT NULL"),
+        ("currency", "TEXT NULL"),
+        ("emailed_at", "INTEGER NULL"),
+    };
+
     private readonly string _connectionString;
 
     public Database(string path)
@@ -76,5 +87,35 @@ public sealed class Database
             CREATE INDEX IF NOT EXISTS ix_donation_audit_donation ON donation_audit (donation_id, created_at);
             """;
         command.ExecuteNonQuery();
+
+        EnsureDonationColumns(connection);
+    }
+
+    /// <summary>Additive migration: SQLite has no "ADD COLUMN IF NOT EXISTS".</summary>
+    private static void EnsureDonationColumns(SqliteConnection connection)
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var info = connection.CreateCommand())
+        {
+            info.CommandText = "PRAGMA table_info(donations)";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+                existing.Add(reader.GetString(1));
+        }
+
+        foreach (var (name, definition) in DonationColumns)
+        {
+            if (existing.Contains(name))
+                continue;
+
+            using var alter = connection.CreateCommand();
+            alter.CommandText = $"ALTER TABLE donations ADD COLUMN {name} {definition}";
+            alter.ExecuteNonQuery();
+        }
+
+        using var index = connection.CreateCommand();
+        index.CommandText =
+            "CREATE INDEX IF NOT EXISTS ix_donations_telegram ON donations (telegram_user_id)";
+        index.ExecuteNonQuery();
     }
 }

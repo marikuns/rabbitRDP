@@ -6,7 +6,8 @@ namespace RabbitRDP.LicenseServer.Data;
 public sealed class LicenseRepository
 {
     private const string DonationColumns =
-        "id, email, edition, payment_id, amount_rub, source, created_at";
+        "id, email, edition, payment_id, amount_rub, source, created_at, " +
+        "license_key, telegram_user_id, telegram_username, product_name, currency, emailed_at";
 
     private readonly Database _db;
 
@@ -32,6 +33,29 @@ public sealed class LicenseRepository
         return reader.Read() ? ReadDonation(reader) : null;
     }
 
+    /// <summary>Records that have a key and belong to the Telegram buyer.</summary>
+    public IReadOnlyList<DonationRecord> ListKeysByTelegramUserId(long telegramUserId, int limit = 50)
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {DonationColumns} FROM donations
+            WHERE telegram_user_id = $telegram
+              AND license_key IS NOT NULL
+              AND license_key <> ''
+            ORDER BY created_at DESC
+            LIMIT $limit
+            """;
+        command.Parameters.AddWithValue("$telegram", telegramUserId);
+        command.Parameters.AddWithValue("$limit", limit);
+
+        var result = new List<DonationRecord>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result.Add(ReadDonation(reader));
+        return result;
+    }
+
     public DonationRecord Create(string email, string edition, string? paymentId,
         long amountRub, string source, long now)
     {
@@ -47,27 +71,16 @@ public sealed class LicenseRepository
         };
 
         using var connection = _db.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO donations (id, email, edition, payment_id, amount_rub, source, created_at)
-            VALUES ($id, $email, $edition, $payment, $amount, $source, $now)
-            """;
-        command.Parameters.AddWithValue("$id", donation.Id);
-        command.Parameters.AddWithValue("$email", donation.Email);
-        command.Parameters.AddWithValue("$edition", donation.Edition);
-        command.Parameters.AddWithValue("$payment",
-            (object?)donation.PaymentId ?? DBNull.Value);
-        command.Parameters.AddWithValue("$amount", donation.AmountRub);
-        command.Parameters.AddWithValue("$source", donation.Source);
-        command.Parameters.AddWithValue("$now", donation.CreatedAt);
-        command.ExecuteNonQuery();
+        InsertDonation(connection, null, donation);
 
         Audit(donation.Id, "issue", source, now);
         return donation;
     }
 
     public (DonationRecord? Donation, bool Created) CreatePaid(string provider, string paymentId,
-        string email, string edition, long amountRub, long now)
+        string email, string edition, long amountRub, long now,
+        long? telegramUserId = null, string? telegramUsername = null,
+        string? productName = null, string? currency = null)
     {
         using var connection = _db.Open();
         using var transaction = connection.BeginTransaction();
@@ -93,28 +106,55 @@ public sealed class LicenseRepository
             AmountRub = amountRub,
             Source = provider,
             CreatedAt = now,
+            TelegramUserId = telegramUserId,
+            TelegramUsername = telegramUsername,
+            ProductName = productName,
+            Currency = currency,
         };
 
-        using (var insert = connection.CreateCommand())
-        {
-            insert.Transaction = transaction;
-            insert.CommandText = """
-                INSERT INTO donations (id, email, edition, payment_id, amount_rub, source, created_at)
-                VALUES ($id, $email, $edition, $payment, $amount, $source, $now)
-                """;
-            insert.Parameters.AddWithValue("$id", donation.Id);
-            insert.Parameters.AddWithValue("$email", donation.Email);
-            insert.Parameters.AddWithValue("$edition", donation.Edition);
-            insert.Parameters.AddWithValue("$payment", donation.PaymentId!);
-            insert.Parameters.AddWithValue("$amount", donation.AmountRub);
-            insert.Parameters.AddWithValue("$source", donation.Source);
-            insert.Parameters.AddWithValue("$now", donation.CreatedAt);
-            insert.ExecuteNonQuery();
-        }
-
+        InsertDonation(connection, transaction, donation);
         InsertAudit(connection, transaction, donation.Id, "issue", provider, now);
         transaction.Commit();
         return (donation, true);
+    }
+
+    /// <summary>Stores the issued key; used both for new records and manual issue.</summary>
+    public bool SetIssued(string id, string edition, string key, long now)
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE donations
+            SET edition = $edition, license_key = $key
+            WHERE id = $id AND (license_key IS NULL OR license_key = '')
+            """;
+        command.Parameters.AddWithValue("$edition", edition);
+        command.Parameters.AddWithValue("$key", key);
+        command.Parameters.AddWithValue("$id", id);
+        var updated = command.ExecuteNonQuery() > 0;
+        if (updated)
+            InsertAudit(connection, null, id, "issue-key", edition, now);
+        return updated;
+    }
+
+    public void SetEmailedAt(string id, long now)
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE donations SET emailed_at = $now WHERE id = $id";
+        command.Parameters.AddWithValue("$now", now);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    public void UpdateEmail(string id, string email)
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE donations SET email = $email WHERE id = $id";
+        command.Parameters.AddWithValue("$email", email);
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
     }
 
     public IReadOnlyList<DonationRecord> List(string? query, string? edition,
@@ -198,12 +238,41 @@ public sealed class LicenseRepository
         return result;
     }
 
+    private static void InsertDonation(SqliteConnection connection,
+        SqliteTransaction? transaction, DonationRecord donation)
+    {
+        using var command = connection.CreateCommand();
+        if (transaction is not null)
+            command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO donations (id, email, edition, payment_id, amount_rub, source, created_at,
+                                   license_key, telegram_user_id, telegram_username, product_name,
+                                   currency, emailed_at)
+            VALUES ($id, $email, $edition, $payment, $amount, $source, $now,
+                    $key, $telegram, $username, $product, $currency, $emailed)
+            """;
+        command.Parameters.AddWithValue("$id", donation.Id);
+        command.Parameters.AddWithValue("$email", donation.Email);
+        command.Parameters.AddWithValue("$edition", donation.Edition);
+        command.Parameters.AddWithValue("$payment", (object?)donation.PaymentId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$amount", donation.AmountRub);
+        command.Parameters.AddWithValue("$source", donation.Source);
+        command.Parameters.AddWithValue("$now", donation.CreatedAt);
+        command.Parameters.AddWithValue("$key", (object?)donation.LicenseKey ?? DBNull.Value);
+        command.Parameters.AddWithValue("$telegram", (object?)donation.TelegramUserId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$username", (object?)donation.TelegramUsername ?? DBNull.Value);
+        command.Parameters.AddWithValue("$product", (object?)donation.ProductName ?? DBNull.Value);
+        command.Parameters.AddWithValue("$currency", (object?)donation.Currency ?? DBNull.Value);
+        command.Parameters.AddWithValue("$emailed", (object?)donation.EmailedAt ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
     private static string BuildWhere(string? query, string? edition, SqliteCommand command)
     {
         var clauses = new List<string>();
         if (!string.IsNullOrWhiteSpace(query))
         {
-            clauses.Add("(id LIKE $query OR email LIKE $query)");
+            clauses.Add("(id LIKE $query OR email LIKE $query OR telegram_username LIKE $query OR product_name LIKE $query)");
             command.Parameters.AddWithValue("$query", $"%{query.Trim()}%");
         }
         if (!string.IsNullOrWhiteSpace(edition))
@@ -241,5 +310,11 @@ public sealed class LicenseRepository
         AmountRub = reader.GetInt64(4),
         Source = reader.GetString(5),
         CreatedAt = reader.GetInt64(6),
+        LicenseKey = reader.IsDBNull(7) ? null : reader.GetString(7),
+        TelegramUserId = reader.IsDBNull(8) ? null : reader.GetInt64(8),
+        TelegramUsername = reader.IsDBNull(9) ? null : reader.GetString(9),
+        ProductName = reader.IsDBNull(10) ? null : reader.GetString(10),
+        Currency = reader.IsDBNull(11) ? null : reader.GetString(11),
+        EmailedAt = reader.IsDBNull(12) ? null : reader.GetInt64(12),
     };
 }

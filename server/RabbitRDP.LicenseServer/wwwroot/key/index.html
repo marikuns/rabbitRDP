@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>RabbitRDP · Получение ключа</title>
+    <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+    <main class="card">
+        <header class="head">
+            <span class="brand-mark">RR</span>
+            <div>
+                <h1>Получение ключа</h1>
+                <p class="muted">Ключи Pro и VIP, выпущенные для вашего Telegram.</p>
+            </div>
+        </header>
+
+        <section id="status" class="status hidden"></section>
+
+        <section id="login" class="login">
+            <p class="muted">
+                Войдите через Telegram, чтобы увидеть купленные ключи. Мы не запрашиваем доступ
+                к переписке — нужен только идентификатор аккаунта.
+            </p>
+            <div id="widget" class="widget"></div>
+            <p id="login-hint" class="hint"></p>
+        </section>
+
+        <section id="result" class="result hidden">
+            <h2 id="result-title">Ваши ключи</h2>
+            <ul id="keys" class="keys"></ul>
+            <p id="empty" class="muted hidden">
+                Ключей пока нет. Если вы только что оплатили — подождите минуту и обновите страницу.
+                Если ключ так и не появился, напишите в поддержку.
+            </p>
+        </section>
+
+        <footer class="foot">
+            <a href="https://rabbitrdp.ru/">rabbitrdp.ru</a>
+            <span class="dot">·</span>
+            <a href="https://t.me/rabbitRDP">поддержка</a>
+        </footer>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
