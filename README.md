@@ -10,9 +10,8 @@ An RDP client for Windows and Linux: one session, but not a single "TV" — inde
 windows for each remote screen. Drag them across any monitors, go fullscreen one at a
 time, and work as if those monitors were local displays.
 
-There are two clients over the same core and native engine: the original WPF client
-(`RabbitRDP.exe`) and the cross-platform Avalonia client
-(`RabbitRDP.Avalonia`), which runs on Windows, X11 and Wayland.
+There is one client over the shared core and native engine: the cross-platform Avalonia
+client (`RabbitRDP`), which runs on Windows, X11 and Wayland.
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-46E36B)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6)](#quick-start)
@@ -61,7 +60,7 @@ There are two clients over the same core and native engine: the original WPF cli
 
 1. Download the latest `RabbitRDP-<version>-win-x64.zip` from
    [Releases](https://github.com/marikuns/rabbitRDP/releases) and unpack it into any folder.
-2. Run `RabbitRDP.exe` (WPF) or `RabbitRDP.Avalonia.exe` — the connection manager opens.
+2. Run `RabbitRDP.exe` — the connection manager opens.
    Use "Add machine…", enter the server address and credentials, then "Connect".
 
 **Linux**
@@ -98,7 +97,7 @@ Windows (Start Menu + Desktop):
 
 ```powershell
 powershell -File tools\install-shortcut.ps1 -AppDir .\dist\RabbitRDP-0.25.0
-# WPF client: -Wpf; remove: -Remove
+# remove: -Remove
 ```
 
 Settings live in `config.json` next to the exe (created from `config.example.json` on
@@ -107,13 +106,13 @@ together with this folder.
 
 ### Interface language
 
-The WPF client chooses its UI language automatically: Russian on systems with a Russian
+The client chooses its UI language automatically: Russian on systems with a Russian
 interface language, English everywhere else. It can be changed in "Global settings" and
 is saved as `language` in `config.json` (an empty value means "system"; the change applies
 immediately, without restarting). Language files are plain JSON in the `locales` folder
 next to the exe; a new language can be added by dropping another `<code>.json` there.
 If the folder is missing or contains no valid files, the app falls back to the built-in
-English dictionary. See [`rabbitrdp/locales/en.json`](rabbitrdp/locales/en.json) for the
+English dictionary. See [`RabbitRDP/locales/en.json`](RabbitRDP/locales/en.json) for the
 format. The Avalonia client currently ships with the Russian interface; localization
 will follow after the feature-parity pass.
 
@@ -123,13 +122,12 @@ will follow after the feature-parity pass.
   The engine provides the protocol, decoding and compositing of the whole virtual desktop
   (combined monitors) into a single BGRA framebuffer.
 - `RabbitRDP.Core` holds the configuration, quality profiles, vault and the shared
-  framebuffer. The WPF client (`rabbitrdp/`) and the Avalonia client
-  (`RabbitRDP.Avalonia/`) create one window per remote monitor and draw only "its own"
-  slice of the framebuffer in each. Input (mouse/keyboard) is remapped back into shared
-  desktop coordinates.
+  framebuffer. The Avalonia client (`RabbitRDP/`) creates one window per remote
+  monitor and draws only "its own" slice of the framebuffer in each. Input
+  (mouse/keyboard) is remapped back into shared desktop coordinates.
 - The client declares the remote monitor layout itself (client → server). By default it
   mirrors the local monitors, or is set explicitly in `config.json`.
-- Frames are rendered through `WriteableBitmap`: scaling is done by WPF/GPU, not by GDI+
+- Frames are rendered through `WriteableBitmap`: scaling is done by the GPU, not by GDI+
   on the CPU every frame.
 
 ## Controls
@@ -155,8 +153,8 @@ Global settings → Hotkeys; they work while a monitor window is active.
 
 Holding the minimize hotkey no longer opens a panel: short press minimizes the active window.
 In the Avalonia client `Ctrl+F9` (configurable) opens a switcher with all RabbitRDP monitor
-windows, centered on the screen under the cursor. Selecting a window restores it with its
-previous fullscreen state. In that client the minimize and switcher hotkeys are intercepted
+windows, centered on the screen under the cursor. Each row shows a live preview of the monitor
+frame up to 300 px wide. Selecting a window restores it with its previous fullscreen state. In that client the minimize and switcher hotkeys are intercepted
 system-wide on Windows and X11; on Wayland they work only while a monitor window is active.
 Hotkeys accept any supported key (function keys, letters, digits, navigation, NumPad or OEM
 keys), but always require at least one modifier: Ctrl, Alt, Shift or Win.
@@ -299,11 +297,9 @@ powershell -File native\build.ps1
 # 4. native runtime package (local NuGet feed: artifacts/packages)
 powershell -File tools\pack-native.ps1 -SkipNative
 
-# 5. applications
-dotnet build rabbitrdp\RabbitRDP.csproj -c Release
-dotnet build RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj -c Release
-# outputs: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe
-#          RabbitRDP.Avalonia\bin\Release\net8.0\RabbitRDP.Avalonia.exe
+# 5. application
+dotnet build RabbitRDP\RabbitRDP.csproj -c Release
+# output: RabbitRDP\bin\Release\net8.0\RabbitRDP.exe
 ```
 
 Native libraries are delivered as the `RabbitRDP.Native` NuGet package and copied
@@ -319,7 +315,7 @@ sudo apt-get install -y cmake ninja-build pkg-config \
     libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
 bash native/build.sh
 tools/pack-native.sh --skip-native --version "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)"
-dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
+dotnet publish RabbitRDP/RabbitRDP.csproj \
     -c Release -r linux-x64 --self-contained true -o publish/linux
 ```
 
@@ -450,11 +446,13 @@ seats, HWID, trial or CRL.
 ## For developers
 
 ```
-rabbitrdp/        WPF client (RabbitRDP.exe): monitor windows, settings, tray
+RabbitRDP/  client (RabbitRDP.exe): monitor windows, settings, tray
+RabbitRDP.Core/      configuration, quality profiles, vault, shared framebuffer
+RabbitRDP.Native/    native runtime NuGet packaging
 native/           C shim over the RDP engine + third_party (fetched, not in git)
 Licensing/        RabbitRDP.Licensing and RabbitRDP.Licensing.Core
 server/           license server
-tests/            licensing and server tests
+tests/            client, licensing and server tests
 tools/            SmokeTest, build and diagnostics scripts
 ```
 

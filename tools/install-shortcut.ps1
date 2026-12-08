@@ -3,16 +3,12 @@
   Creates Start Menu and Desktop shortcuts for RabbitRDP on Windows.
 
 .DESCRIPTION
-  Points the shortcuts at RabbitRDP.Avalonia.exe (default) or RabbitRDP.exe
-  (-Wpf) and uses the executable icon. The app folder may be passed explicitly;
-  otherwise the script looks in the current folder, dist\RabbitRDP-* and
-  publish\avalonia-win.
+  Points the shortcuts at RabbitRDP.exe and uses the executable icon.
+  The app folder may be passed explicitly; otherwise the script looks in the
+  current folder, dist\RabbitRDP-* and publish\avalonia-win.
 
 .PARAMETER AppDir
-  Folder that contains RabbitRDP.Avalonia.exe (or RabbitRDP.exe).
-
-.PARAMETER Wpf
-  Create shortcuts for the WPF client instead of Avalonia.
+  Folder that contains RabbitRDP.exe.
 
 .PARAMETER Remove
   Remove previously created shortcuts.
@@ -21,18 +17,17 @@
   powershell -File tools\install-shortcut.ps1 -AppDir .\dist\RabbitRDP-0.25.0
 
 .EXAMPLE
-  powershell -File tools\install-shortcut.ps1 -Wpf -Remove
+  powershell -File tools\install-shortcut.ps1 -Remove
 #>
 [CmdletBinding()]
 param(
     [string]$AppDir,
-    [switch]$Wpf,
     [switch]$Remove
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$exeName = if ($Wpf) { 'RabbitRDP.exe' } else { 'RabbitRDP.Avalonia.exe' }
+$exeName = 'RabbitRDP.exe'
 
 $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'RabbitRDP.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) 'RabbitRDP.lnk'

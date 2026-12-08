@@ -10,8 +10,8 @@ RDP-клиент для Windows и Linux: одна сессия, но не од�
 для каждого удалённого экрана. Таскайте их по любым мониторам, разворачивайте
 по одному на весь экран и работайте так, будто это локальные дисплеи.
 
-Два клиента над общим ядром и нативным движком: исходный WPF (`RabbitRDP.exe`) и
-кросс-платформенный Avalonia (`RabbitRDP.Avalonia`) для Windows, X11 и Wayland.
+Один клиент над общим ядром и нативным движком: кросс-платформенный Avalonia
+(`RabbitRDP`) для Windows, X11 и Wayland.
 
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-46E36B)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078D6)](#быстрый-старт)
@@ -27,7 +27,7 @@ RDP-клиент для Windows и Linux: одна сессия, но не од�
 > fullscreen, drag between local displays and correct input remapping. Monitors are
 > declared by the client, so the server builds the virtual desktop layout you ask for.
 > Free without a license key, AGPLv3-or-later, Pro/VIP are optional cosmetic donations.
-> Built with .NET 8 (WPF + Avalonia) and a thin C native layer.
+> Built with .NET 8 (Avalonia) and a thin C native layer.
 
 ## Возможности
 
@@ -67,7 +67,7 @@ RDP-клиент для Windows и Linux: одна сессия, но не од�
 
 1. Скачайте последний архив `RabbitRDP-<version>-win-x64.zip` из
    [Releases](https://github.com/marikuns/rabbitRDP/releases) и распакуйте в любую папку.
-2. Запустите `RabbitRDP.exe` (WPF) или `RabbitRDP.Avalonia.exe` — откроется менеджер
+2. Запустите `RabbitRDP.exe` — откроется менеджер
    подключений. «Добавить машину…», адрес сервера и креды, «Подключиться».
 
 **Linux**
@@ -104,7 +104,7 @@ Windows (меню «Пуск» + рабочий стол):
 
 ```powershell
 powershell -File tools\install-shortcut.ps1 -AppDir .\dist\RabbitRDP-0.25.0
-# WPF-клиент: -Wpf; удалить: -Remove
+# удалить: -Remove
 ```
 
 Настройки лежат в `config.json` рядом с exe (при первом запуске создаётся из
@@ -113,15 +113,13 @@ powershell -File tools\install-shortcut.ps1 -AppDir .\dist\RabbitRDP-0.25.0
 
 ### Язык интерфейса
 
-WPF-клиент выбирает язык автоматически: русский для систем с русским языком интерфейса,
+Клиент выбирает язык автоматически: русский для систем с русским языком интерфейса,
 английский для всех остальных. Переключить его можно в «Глобальных настройках»; выбор
 сохраняется в `config.json` в поле `language` (пустая строка — системный выбор, смена
 применяется сразу, без перезапуска). Файлы локализации лежат в каталоге `locales` рядом с
 exe в виде JSON; новый язык добавляется ещё одним файлом `<код>.json`. Если каталога
 нет или в нём нет валидных файлов, приложение использует встроенный английский словарь.
-Формат описан в [`rabbitrdp/locales/en.json`](rabbitrdp/locales/en.json).
-Avalonia-клиент пока поставляется с русским интерфейсом; локализация — после паритета
-функций.
+Формат описан в [`RabbitRDP/locales/en.json`](RabbitRDP/locales/en.json).
 
 ## Как это работает
 
@@ -129,12 +127,12 @@ Avalonia-клиент пока поставляется с русским инт
   Движок даёт протокол, декодирование и композитинг всего виртуального рабочего стола
   (объединение мониторов) в общий BGRA-фреймбуфер.
 - `RabbitRDP.Core` хранит конфигурацию, профили качества, хранилище паролей и общий
-  фреймбуфер. WPF-клиент (`rabbitrdp/`) и Avalonia-клиент (`RabbitRDP.Avalonia/`)
-  создают по окну на удалённый монитор и рисуют в каждом только «свой» кусок
-  фреймбуфера. Ввод (мышь/клавиатура) ремапится обратно в общие координаты десктопа.
+  фреймбуфер. Avalonia-клиент (`RabbitRDP/`) создаёт по окну на удалённый
+  монитор и рисует в каждом только «свой» кусок фреймбуфера. Ввод (мышь/клавиатура)
+  ремапится обратно в общие координаты десктопа.
 - Раскладку удалённых мониторов клиент объявляет сам (клиент → сервер). По умолчанию
   она зеркалит локальные мониторы, либо задаётся явно в `config.json`.
-- Кадр выводится через `WriteableBitmap`: масштабирование делает WPF/GPU, а не GDI+
+- Кадр выводится через `WriteableBitmap`: масштабирование делает GPU, а не GDI+
   на CPU каждый кадр.
 
 ## Управление
@@ -160,7 +158,8 @@ Avalonia-клиент пока поставляется с русским инт
 
 Удержание хоткея сворачивания больше не открывает панель: нажатие сразу сворачивает активное
 окно. В Avalonia-клиенте `Ctrl+F9` (настраивается) открывает переключатель со всеми окнами
-мониторов RabbitRDP по центру экрана под курсором. Выбранное окно восстанавливается с прежним
+мониторов RabbitRDP по центру экрана под курсором. В каждой строке показывается живое превью
+кадра монитора шириной до 300 px. Выбранное окно восстанавливается с прежним
 fullscreen-состоянием. В этом клиенте хоткеи сворачивания и переключателя перехватываются
 системно на Windows и X11; на Wayland они работают только при активном окне монитора.
 Комбинации принимают любую поддерживаемую клавишу (F-клавиши, буквы, цифры, навигацию, NumPad
@@ -304,11 +303,9 @@ powershell -File native\build.ps1
 # 4. нативный runtime-пакет (локальный NuGet feed: artifacts/packages)
 powershell -File tools\pack-native.ps1 -SkipNative
 
-# 5. приложения
-dotnet build rabbitrdp\RabbitRDP.csproj -c Release
-dotnet build RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj -c Release
-# результаты: rabbitrdp\bin\Release\net8.0-windows\RabbitRDP.exe
-#             RabbitRDP.Avalonia\bin\Release\net8.0\RabbitRDP.Avalonia.exe
+# 5. приложение
+dotnet build RabbitRDP\RabbitRDP.csproj -c Release
+# результат: RabbitRDP\bin\Release\net8.0\RabbitRDP.exe
 ```
 
 Нативные библиотеки поставляются пакетом `RabbitRDP.Native` и копируются в
@@ -324,7 +321,7 @@ sudo apt-get install -y cmake ninja-build pkg-config \
     libpulse-dev libasound2-dev libcups2-dev libpcsclite-dev libusb-1.0-0-dev
 bash native/build.sh
 tools/pack-native.sh --skip-native --version "$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)"
-dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
+dotnet publish RabbitRDP/RabbitRDP.csproj \
     -c Release -r linux-x64 --self-contained true -o publish/linux
 ```
 
@@ -455,11 +452,13 @@ trial и CRL нет.
 ## Для разработчиков
 
 ```
-rabbitrdp/        WPF-клиент (RabbitRDP.exe): окна мониторов, настройки, трей
+RabbitRDP/  клиент (RabbitRDP.exe): окна мониторов, настройки, трей
+RabbitRDP.Core/      конфигурация, профили качества, хранилище паролей, общий фреймбуфер
+RabbitRDP.Native/    упаковка нативного runtime в NuGet
 native/           C-прокладка над RDP-движком + third_party (fetched, not in git)
 Licensing/        RabbitRDP.Licensing и RabbitRDP.Licensing.Core
 server/           сервер лицензий
-tests/            тесты лицензирования и сервера
+tests/            тесты клиента, лицензирования и сервера
 tools/            SmokeTest, скрипты сборки и диагностики
 ```
 

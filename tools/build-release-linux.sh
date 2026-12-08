@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Linux release artifacts for RabbitRDP.Avalonia.
+# Builds the Linux release artifacts for RabbitRDP.
 #
 #   dist/RabbitRDP-<version>-linux-x64.tar.gz
 #   dist/RabbitRDP-<version>-x86_64.AppImage      (with --appimage)
@@ -53,8 +53,8 @@ archive="$dist/$package.tar.gz"
 rm -rf "$stage" "$archive"
 mkdir -p "$stage/LICENSES"
 
-echo "Publishing RabbitRDP.Avalonia $version..."
-dotnet publish "$root/RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj" \
+echo "Publishing RabbitRDP $version..."
+dotnet publish "$root/RabbitRDP/RabbitRDP.csproj" \
     -c Release -r linux-x64 --self-contained true \
     -p:PublishSingleFile=false \
     -p:Version="$version" -o "$stage" -nologo
@@ -72,11 +72,11 @@ cat > "$stage/rabbitrdp" <<'LAUNCHER'
 HERE=$(dirname "$(readlink -f "$0")")
 # fallback for shims built before the rpath change; normally RUNPATH=$ORIGIN
 export LD_LIBRARY_PATH="$HERE:$HERE/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$HERE/RabbitRDP.Avalonia" "$@"
+exec "$HERE/RabbitRDP" "$@"
 LAUNCHER
-chmod +x "$stage/rabbitrdp" "$stage/RabbitRDP.Avalonia"
+chmod +x "$stage/rabbitrdp" "$stage/RabbitRDP"
 
-cp -f "$root/rabbitrdp/config.example.json" "$stage/config.example.json"
+cp -f "$root/RabbitRDP/config.example.json" "$stage/config.example.json"
 cp -f "$root/LICENSE" "$stage/LICENSE"
 cp -f "$root/THIRD_PARTY_LICENSES.md" "$stage/THIRD_PARTY_LICENSES.md"
 cp -f "$root/SOURCE.md" "$stage/SOURCE.md"
@@ -90,7 +90,7 @@ for pair in \
     [[ -f "$root/$src" ]] && cp -f "$root/$src" "$stage/LICENSES/$dst" || true
 done
 
-cp -f "$root/rabbitrdp/Assets/favicon.png" "$stage/rabbitrdp.png"
+cp -f "$root/RabbitRDP/Assets/favicon.png" "$stage/rabbitrdp.png"
 
 cat > "$stage/rabbitrdp.desktop" <<'DESKTOP'
 [Desktop Entry]
@@ -101,7 +101,7 @@ Exec=rabbitrdp %U
 Icon=rabbitrdp
 Terminal=false
 Categories=Network;RemoteAccess;
-StartupWMClass=RabbitRDP.Avalonia
+StartupWMClass=RabbitRDP
 DESKTOP
 
 # Never ship real credentials, agent instructions, logs or build-only symbols.
@@ -139,7 +139,7 @@ if [[ $make_appimage -eq 1 ]]; then
 #!/bin/sh
 HERE=$(dirname "$(readlink -f "$0")")
 export LD_LIBRARY_PATH="$HERE/usr/lib/rabbitrdp:$HERE/usr/lib/rabbitrdp/runtimes/linux-x64/native${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$HERE/usr/lib/rabbitrdp/RabbitRDP.Avalonia" "$@"
+exec "$HERE/usr/lib/rabbitrdp/RabbitRDP" "$@"
 APPRUN
     chmod +x "$appdir/AppRun"
 

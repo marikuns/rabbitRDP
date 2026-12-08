@@ -9,7 +9,7 @@ published release is available in the public repository:
 - Releases and tags: <https://github.com/marikuns/rabbitRDP/releases>
 
 Each release tag matches the version in `Directory.Build.props`. The source tree
-containing `rabbitrdp/`, `RabbitRDP.Avalonia/`, `RabbitRDP.Core/`, `native/`,
+containing `RabbitRDP/`, `RabbitRDP.Core/`, `RabbitRDP.Native/`, `native/`,
 `Licensing/`, `server/`, `tests/` and `tools/` is the corresponding source for the
 RabbitRDP code in the binary release.
 
@@ -44,7 +44,7 @@ On Linux the shim is built against the distribution's FreeRDP 3 packages:
 
 ```bash
 bash native/build.sh
-dotnet publish RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj \
+dotnet publish RabbitRDP/RabbitRDP.csproj \
     -c Release -r linux-x64 --self-contained true -o publish/linux
 tools/build-release-linux.sh          # tar.gz
 tools/build-release-linux.sh --appimage

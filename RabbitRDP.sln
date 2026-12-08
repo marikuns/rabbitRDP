@@ -1,7 +1,5 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP", "rabbitrdp\RabbitRDP.csproj", "{298A1474-DAD8-42B0-9EDB-7D566D337B51}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Licensing.Core", "Licensing\RabbitRDP.Licensing.Core\RabbitRDP.Licensing.Core.csproj", "{66D084D8-4506-4650-9F75-99B344C75430}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Licensing", "Licensing\RabbitRDP.Licensing\RabbitRDP.Licensing.csproj", "{A468DBB5-692B-4F58-B3F0-027AA025F010}"
@@ -16,13 +14,13 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Licensing.Tests",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.LicenseServer.Tests", "tests\RabbitRDP.LicenseServer.Tests\RabbitRDP.LicenseServer.Tests.csproj", "{47F90B86-1AD3-462B-B2A6-650F09A54F66}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Avalonia", "RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj", "{72568DA4-AE7C-4743-9508-4E5A7A867507}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP", "RabbitRDP\RabbitRDP.csproj", "{72568DA4-AE7C-4743-9508-4E5A7A867507}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Core", "RabbitRDP.Core\RabbitRDP.Core.csproj", "{C95BFE09-7822-4D04-BAC6-C2B886540AC2}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Core.Tests", "tests\RabbitRDP.Core.Tests\RabbitRDP.Core.Tests.csproj", "{490D4F6C-D8E9-4F40-AC78-934F44B8FAFA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Avalonia.Tests", "tests\RabbitRDP.Avalonia.Tests\RabbitRDP.Avalonia.Tests.csproj", "{BD474B36-C13D-4D18-99C6-39BA37C5D23E}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Tests", "tests\RabbitRDP.Tests\RabbitRDP.Tests.csproj", "{BD474B36-C13D-4D18-99C6-39BA37C5D23E}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RabbitRDP.Native", "RabbitRDP.Native\RabbitRDP.Native.csproj", "{B97E02CA-E9DD-4DF2-BFB7-EEE8F6C84958}"
 EndProject
@@ -36,18 +34,6 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Debug|x64.Build.0 = Debug|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Debug|x86.Build.0 = Debug|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Release|Any CPU.Build.0 = Release|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Release|x64.ActiveCfg = Release|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Release|x64.Build.0 = Release|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Release|x86.ActiveCfg = Release|Any CPU
-		{298A1474-DAD8-42B0-9EDB-7D566D337B51}.Release|x86.Build.0 = Release|Any CPU
 		{66D084D8-4506-4650-9F75-99B344C75430}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{66D084D8-4506-4650-9F75-99B344C75430}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{66D084D8-4506-4650-9F75-99B344C75430}.Debug|x64.ActiveCfg = Debug|Any CPU

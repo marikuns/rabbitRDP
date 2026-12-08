@@ -3,7 +3,7 @@ using System.Globalization;
 namespace RabbitRDP;
 
 /// <summary>
-/// UI-neutral ARGB color used by the configuration. WPF and Avalonia convert it
+/// UI-neutral ARGB color used by the configuration. Avalonia converts it
 /// to their own color types, so the core never references a UI toolkit.
 /// </summary>
 public readonly record struct RgbColor(byte A, byte R, byte G, byte B)

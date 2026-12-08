@@ -1,4 +1,4 @@
-// The core is shared by the WPF and Avalonia clients; keep the same implicit
+// The core is shared by the Avalonia client; keep the same implicit
 // namespaces both projects rely on. UI namespaces are intentionally absent.
 global using System;
 global using System.Collections.Generic;

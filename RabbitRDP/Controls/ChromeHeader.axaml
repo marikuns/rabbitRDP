@@ -1,0 +1,89 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RabbitRDP.Localization"
+             xmlns:local="clr-namespace:RabbitRDP"
+             xmlns:icons="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
+             x:Class="RabbitRDP.Controls.ChromeHeader"
+             Height="40">
+  <Grid x:Name="Root"
+        Background="Transparent"
+        ColumnDefinitions="*,Auto"
+        PointerPressed="OnRootPointerPressed">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,10,0">
+      <Image x:Name="HeaderIcon" Width="16" Height="16" Margin="0,0,9,0"
+             Source="avares://RabbitRDP/Assets/favicon.png" />
+      <TextBlock x:Name="TitleText"
+                 Foreground="{StaticResource Text}"
+                 FontSize="12.5"
+                 VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="SubtitleText"
+                 Foreground="{StaticResource Muted}"
+                 FontSize="12"
+                 VerticalAlignment="Center"
+                 Margin="10,0,0,0"
+                 TextTrimming="CharacterEllipsis"
+                 IsVisible="False" />
+      <Border x:Name="TierBadge"
+              IsVisible="False"
+              Margin="10,0,0,0"
+              CornerRadius="4"
+              Padding="6,2"
+              VerticalAlignment="Center">
+        <TextBlock x:Name="TierBadgeText" FontSize="9.5" FontWeight="Bold" Foreground="#141418" />
+      </Border>
+    </StackPanel>
+
+    <StackPanel Grid.Column="1" Orientation="Horizontal">
+      <StackPanel x:Name="SupportPanel" Orientation="Horizontal" IsVisible="False" Margin="0,0,6,0">
+        <Button x:Name="BoostyButton"
+                Theme="{StaticResource SupportButton}"
+                Background="#F15F2C"
+                ToolTip.Tip="{loc:Tr 'Поддержать проект на Boosty'}"
+                Click="Boosty_Click">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <icons:SymbolIcon Symbol="{x:Static local:Icons.Heart}" FontSize="11" IconVariant="Regular"
+                              Foreground="White" />
+            <TextBlock Text="Boosty" Foreground="White" FontSize="10.5" FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button x:Name="TelegramButton"
+                Theme="{StaticResource SupportButton}"
+                Background="#229ED9"
+                ToolTip.Tip="{loc:Tr 'Telegram-канал RabbitRDP'}"
+                Click="Telegram_Click">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <icons:SymbolIcon Symbol="{x:Static local:Icons.Send}" FontSize="11" IconVariant="Regular"
+                              Foreground="White" />
+            <TextBlock Text="TG" Foreground="White" FontSize="10.5" FontWeight="SemiBold"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+
+      <Button x:Name="MinimizeButton"
+              Theme="{StaticResource CaptionButton}"
+              ToolTip.Tip="{loc:Tr 'Свернуть'}"
+              Click="Minimize_Click">
+        <icons:SymbolIcon Symbol="{x:Static local:Icons.Minimize}" FontSize="12" IconVariant="Regular" Foreground="{StaticResource Text}" />
+      </Button>
+      <Button x:Name="MaximizeButton"
+              Theme="{StaticResource CaptionButton}"
+              ToolTip.Tip="{loc:Tr 'Развернуть'}"
+              Click="Maximize_Click">
+        <icons:SymbolIcon x:Name="MaximizeGlyph"
+                          Symbol="{x:Static local:Icons.Maximize}"
+                          FontSize="12"
+                          IconVariant="Regular"
+                          Foreground="{StaticResource Text}" />
+      </Button>
+      <Button x:Name="CloseButton"
+              Theme="{StaticResource CaptionCloseButton}"
+              ToolTip.Tip="{loc:Tr 'Закрыть'}"
+              Click="Close_Click">
+        <icons:SymbolIcon Symbol="{x:Static local:Icons.Close}" FontSize="12" IconVariant="Regular" Foreground="{StaticResource Text}" />
+      </Button>
+    </StackPanel>
+  </Grid>
+</UserControl>

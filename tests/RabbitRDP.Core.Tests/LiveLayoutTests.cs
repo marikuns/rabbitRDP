@@ -68,6 +68,53 @@ public sealed class LiveLayoutTests
     }
 
     [Fact]
+    public void IsValidRejectsLayoutWithGaps()
+    {
+        var monitors = new List<MonitorLayout>
+        {
+            Monitor(0, 0, 1920, 1080, true),
+            Monitor(1922, 0, 1920, 1080),
+        };
+
+        Assert.False(LiveLayout.IsValid(monitors, out var error));
+        Assert.Equal("gap", error);
+        Assert.False(LiveLayout.IsContiguous(monitors));
+    }
+
+    [Fact]
+    public void NormalizeLayoutClosesSmallGaps()
+    {
+        var monitors = new List<MonitorLayout>
+        {
+            Monitor(0, 164, 1918, 1078),
+            Monitor(1920, 0, 2558, 1438, true),
+        };
+
+        var normalized = ConfigLoader.NormalizeLayout(monitors);
+
+        Assert.True(LiveLayout.IsContiguous(normalized));
+        Assert.True(LiveLayout.IsValid(normalized, out var error));
+        Assert.Equal("", error);
+        Assert.Equal(4476, LiveLayout.Bounds(normalized).Width);
+    }
+
+    [Fact]
+    public void NormalizeLayoutCompactsOverlappingLayout()
+    {
+        var monitors = new List<MonitorLayout>
+        {
+            Monitor(0, 0, 1920, 1080, true),
+            Monitor(1000, 500, 1280, 1024),
+        };
+
+        var normalized = ConfigLoader.NormalizeLayout(monitors);
+
+        Assert.True(LiveLayout.IsContiguous(normalized));
+        Assert.True(LiveLayout.IsValid(normalized, out var error));
+        Assert.Equal("", error);
+    }
+
+    [Fact]
     public void IsValidRejectsDesktopBeyondLimit()
     {
         var monitors = new List<MonitorLayout>

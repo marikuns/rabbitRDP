@@ -110,8 +110,155 @@ public static class LiveLayout
             return false;
         }
 
+        // FreeRDP 3.x rejects multi-monitor layouts whose edges do not touch
+        // (monitor_has_gaps): every monitor needs at least one aligned
+        // neighbour and the group must be connected.
+        if (!IsContiguous(monitors))
+        {
+            error = "gap";
+            return false;
+        }
+
         error = "";
         return true;
+    }
+
+    /// <summary>
+    /// True when no two monitors overlap and every monitor touches another one,
+    /// forming a single connected group. Mirrors the FreeRDP monitor check.
+    /// </summary>
+    public static bool IsContiguous(IReadOnlyList<MonitorLayout> monitors)
+    {
+        var count = monitors.Count;
+        if (count <= 1)
+            return true;
+
+        for (var i = 0; i < count; i++)
+        {
+            for (var j = i + 1; j < count; j++)
+            {
+                if (Overlaps(monitors[i], monitors[j]))
+                    return false;
+            }
+        }
+
+        var neighbours = new List<int>[count];
+        for (var i = 0; i < count; i++)
+            neighbours[i] = new List<int>();
+
+        for (var i = 0; i < count; i++)
+        {
+            for (var j = i + 1; j < count; j++)
+            {
+                if (!Touches(monitors[i], monitors[j]))
+                    continue;
+                neighbours[i].Add(j);
+                neighbours[j].Add(i);
+            }
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            if (neighbours[i].Count == 0)
+                return false;
+        }
+
+        // depth-first search: all monitors must belong to the same group
+        var visited = new bool[count];
+        var stack = new Stack<int>();
+        stack.Push(0);
+        visited[0] = true;
+        var seen = 1;
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            foreach (var next in neighbours[node])
+            {
+                if (visited[next])
+                    continue;
+                visited[next] = true;
+                seen++;
+                stack.Push(next);
+            }
+        }
+
+        return seen == count;
+    }
+
+    /// <summary>
+    /// Re-packs a layout with gaps or overlaps into a gap-free grid: monitors
+    /// are grouped into rows by vertical overlap, each row is packed left to
+    /// right, then the rows are stacked. Used as a fallback when a custom
+    /// layout cannot be sent to the server as-is.
+    /// </summary>
+    public static List<MonitorLayout> Compact(IReadOnlyList<MonitorLayout> monitors)
+    {
+        var result = monitors
+            .Select(m => new MonitorLayout(m.X, m.Y, m.Width, m.Height, m.Primary))
+            .ToList();
+        if (result.Count <= 1)
+            return result;
+
+        var rows = new List<List<MonitorLayout>>();
+        foreach (var monitor in result.OrderBy(m => m.Y).ThenBy(m => m.X))
+        {
+            List<MonitorLayout>? row = null;
+            foreach (var candidate in rows)
+            {
+                var top = candidate.Min(m => m.Y);
+                var bottom = candidate.Max(m => m.Y + m.Height);
+                if (monitor.Y < bottom && monitor.Y + monitor.Height > top)
+                {
+                    row = candidate;
+                    break;
+                }
+            }
+
+            if (row is null)
+            {
+                row = new List<MonitorLayout>();
+                rows.Add(row);
+            }
+
+            row.Add(monitor);
+        }
+
+        var y = 0;
+        foreach (var row in rows.OrderBy(r => r.Min(m => m.Y)))
+        {
+            var x = 0;
+            var rowHeight = 0;
+            foreach (var monitor in row.OrderBy(m => m.X))
+            {
+                monitor.X = x;
+                monitor.Y = y;
+                x += monitor.Width;
+                rowHeight = Math.Max(rowHeight, monitor.Height);
+            }
+
+            y += rowHeight;
+        }
+
+        // keep the monitor order from the input list, only coordinates changed
+        return result;
+    }
+
+    private static bool Overlaps(MonitorLayout a, MonitorLayout b)
+    {
+        var left = Math.Max(a.X, b.X);
+        var top = Math.Max(a.Y, b.Y);
+        var right = Math.Min(a.X + a.Width, b.X + b.Width);
+        var bottom = Math.Min(a.Y + a.Height, b.Y + b.Height);
+        return left < right && top < bottom;
+    }
+
+    private static bool Touches(MonitorLayout a, MonitorLayout b)
+    {
+        var left = Math.Max(a.X, b.X);
+        var top = Math.Max(a.Y, b.Y);
+        var right = Math.Min(a.X + a.Width, b.X + b.Width);
+        var bottom = Math.Min(a.Y + a.Height, b.Y + b.Height);
+        return left == right || top == bottom;
     }
 
     /// <summary>Flattens the layout to the native x, y, w, h, primary, origScreen format.</summary>

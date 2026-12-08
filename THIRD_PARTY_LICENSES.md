@@ -1,4 +1,4 @@
-# Third-party licenses
+﻿# Third-party licenses
 
 RabbitRDP is distributed under the GNU Affero General Public License v3.0 or later
 (see `LICENSE`). The following third-party components are used by RabbitRDP and
@@ -11,10 +11,10 @@ are included in release packages (or fetched for builds) under their own license
 | zlib | 1.4.0.1-motley | zlib License | `native/third_party/zlib`, fetched (not in git) |
 | FFmpeg (shared, LGPL build) | n9.1 | GNU Lesser General Public License 3.0 | `native/third_party/ffmpeg`, downloaded |
 | .NET runtime and libraries | 8.0 | MIT License | framework dependency |
-| Avalonia | 11.3.23 | MIT License | NuGet, `RabbitRDP.Avalonia` |
+| Avalonia | 11.3.23 | MIT License | NuGet, `RabbitRDP` |
 | SkiaSharp | 2.88.9 | MIT License | NuGet, Avalonia rendering |
-| Inter font | bundled with `Avalonia.Fonts.Inter` 11.3.23 | SIL Open Font License 1.1 | NuGet, `RabbitRDP.Avalonia` |
-| Fluent System Icons (`FluentIcons.Avalonia`) | 2.0.321 | MIT License | NuGet, `RabbitRDP.Avalonia` |
+| Inter font | bundled with `Avalonia.Fonts.Inter` 11.3.23 | SIL Open Font License 1.1 | NuGet, `RabbitRDP` |
+| Fluent System Icons (`FluentIcons.Avalonia`) | 2.0.321 | MIT License | NuGet, `RabbitRDP` |
 | xUnit, Microsoft.NET.Test.Sdk | current | Apache License 2.0 / MIT | test projects |
 
 ## FFmpeg
@@ -37,7 +37,7 @@ The exact source revision and build information are recorded in
 The sources are not stored in git; they are fetched from upstream at the pinned
 commits in `native/third_party/README.md`. The fetched sources keep their original
 license headers. Copies of the license texts are placed in `LICENSES/` inside the
-release package. FreeRDP has no local modifications — see
+release package. FreeRDP has no local modifications вЂ” see
 `native/third_party/FREERDP-MODIFICATIONS.md`. If a component is updated, its
 license text, source revision and modification note must be updated together.
 

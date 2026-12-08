@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <RootNamespace>RabbitRDP</RootNamespace>
+    <AssemblyName>RabbitRDP</AssemblyName>
+    <AssemblyTitle>RabbitRDP</AssemblyTitle>
+    <Product>RabbitRDP</Product>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Update="config.example.json" CopyToOutputDirectory="PreserveNewest" />
+    <AvaloniaResource Include="Assets\*.png" />
+    <AvaloniaResource Include="app.ico" Link="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="locales\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="locales\en.json" LogicalName="RabbitRDP.locales.en.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RabbitRDP.Core\RabbitRDP.Core.csproj" />
+    <ProjectReference Include="..\Licensing\RabbitRDP.Licensing\RabbitRDP.Licensing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
+    <PackageReference Include="FluentIcons.Avalonia" Version="2.0.321" />
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="Avalonia.Diagnostics" Version="11.3.23" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+
+</Project>

@@ -23,8 +23,8 @@ public readonly record struct DirtyRect(int X, int Y, int Width, int Height)
 }
 
 /// <summary>
-/// A renderer that consumes the framebuffer. Implemented by the UI clients
-/// (WPF / Avalonia) so the shared <see cref="FrameBuffer"/> stays UI-free.
+/// A renderer that consumes the framebuffer. Implemented by the UI client
+/// (Avalonia) so the shared <see cref="FrameBuffer"/> stays UI-free.
 /// </summary>
 public interface IFrameTarget
 {
@@ -39,7 +39,7 @@ public interface IFrameTarget
 }
 
 /// <summary>
-/// The full remote desktop framebuffer shared by the WPF and Avalonia clients.
+/// The full remote desktop framebuffer shared by the Avalonia client.
 ///
 /// Threading contract:
 ///  - the RDP thread only calls <see cref="CopyFrame"/> / <see cref="SetSize"/>,

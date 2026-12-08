@@ -1,0 +1,86 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:RabbitRDP.Localization"
+             xmlns:icons="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
+             xmlns:local="clr-namespace:RabbitRDP"
+             x:Class="RabbitRDP.Controls.ControlBarView"
+             Background="{x:Null}"
+             Focusable="False">
+  <Canvas x:Name="Layer" ClipToBounds="True" Background="{x:Null}">
+    <!-- the visible panel; doubles as the drag surface -->
+    <Border x:Name="Panel"
+            IsVisible="False"
+            CornerRadius="10"
+            Background="{StaticResource WindowBg}"
+            BorderBrush="{StaticResource Border}"
+            BorderThickness="1"
+            Padding="4">
+      <Border.RenderTransform>
+        <TranslateTransform />
+      </Border.RenderTransform>
+      <StackPanel x:Name="PanelStack" Orientation="Horizontal" Spacing="0">
+        <Border x:Name="DragGrip" Width="18" Height="30" Background="Transparent"
+                Cursor="SizeAll" ToolTip.Tip="{loc:Tr 'Перетащить панель'}"
+                VerticalAlignment="Center">
+          <TextBlock Text="⠿" FontSize="13" Foreground="{StaticResource Muted}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+
+        <Button x:Name="ConnectionsButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Подключения'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Connections}" />
+        </Button>
+        <Button x:Name="SettingsButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Настройки машины'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Settings}" />
+        </Button>
+
+        <Button x:Name="FullscreenButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Развернуть/восстановить это окно (Ctrl+F11)'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Fullscreen}" />
+        </Button>
+        <Button x:Name="MinimizeButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Свернуть это окно'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Minimize}" />
+        </Button>
+        <Button x:Name="AlwaysOnTopButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Закрепить поверх всех окон'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Pin}" />
+        </Button>
+        <Button x:Name="PanelAlwaysVisibleButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Держать панель раскрытой (без автоскрытия)'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.PanelKeep}" />
+        </Button>
+        <Button x:Name="FitButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Переключить вписывание: contain / stretch'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Fit}" />
+        </Button>
+        <Button x:Name="SizeToWindowButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Сделать монитор равным видимой области окна (с переподключением)'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.SizeToWindow}" />
+        </Button>
+        <Button x:Name="ConnectionInfoButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Показать информацию о соединении'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.ConnectionInfo}" />
+        </Button>
+        <Button x:Name="ReconnectButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Переподключиться с текущими настройками'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Reconnect}" />
+        </Button>
+        <Button x:Name="SendComboButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Отправить комбинацию в удалённую сессию'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Keyboard}" />
+        </Button>
+        <Button x:Name="DisconnectButton" Theme="{StaticResource IconButton}"
+                ToolTip.Tip="{loc:Tr 'Закрыть это окно'}">
+          <icons:SymbolIcon Symbol="{x:Static local:Icons.Disconnect}" />
+        </Button>
+      </StackPanel>
+    </Border>
+
+    <!-- visible when the panel is retracted; hovering it reveals the panel -->
+    <Border x:Name="Tail" IsVisible="False"
+            Background="{StaticResource Accent}" Opacity="0.75"
+            CornerRadius="5" BorderBrush="#40FFFFFF" BorderThickness="1" />
+  </Canvas>
+</UserControl>

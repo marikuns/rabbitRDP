@@ -277,8 +277,7 @@ public static class HotkeyCatalog
     ];
 
     /// <summary>
-    /// The Avalonia client exposes the window-switcher hotkey; the WPF client
-    /// keeps the original catalog until the switcher is implemented there.
+    /// The Avalonia client exposes the window-switcher hotkey.
     /// </summary>
     public static bool IncludeWindowSwitcher { get; set; }
 

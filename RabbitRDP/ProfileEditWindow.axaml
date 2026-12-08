@@ -1,0 +1,64 @@
+﻿<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:RabbitRDP.Controls"
+        xmlns:loc="clr-namespace:RabbitRDP.Localization"
+        x:Class="RabbitRDP.ProfileEditWindow"
+        Icon="avares://RabbitRDP/Assets/favicon.png"
+        Width="520" Height="480"
+        CanResize="False"
+        SystemDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+  <Border x:Name="Frame" Classes="windowFrame">
+    <Grid RowDefinitions="Auto,Auto,Auto">
+      <controls:ChromeHeader Grid.Row="0" x:Name="Header" Title="{loc:Tr 'Машина'}" />
+
+      <Grid Grid.Row="1" Margin="22,4,22,8" ColumnDefinitions="126,*" RowDefinitions="44,44,44,44,44,44,Auto">
+        <TextBlock Grid.Row="0" Text="{loc:Tr 'Название:'}" Classes="label" />
+        <TextBox x:Name="NameBox" Grid.Row="0" Grid.Column="1" Theme="{StaticResource DarkTextBox}"
+                 Margin="0,4,0,6" VerticalAlignment="Center" />
+
+        <TextBlock Grid.Row="1" Text="{loc:Tr 'Сервер:'}" Classes="label" />
+        <TextBox x:Name="HostBox" Grid.Row="1" Grid.Column="1" Theme="{StaticResource DarkTextBox}"
+                 Margin="0,4,0,6" VerticalAlignment="Center" />
+
+        <TextBlock Grid.Row="2" Text="{loc:Tr 'Порт:'}" Classes="label" />
+        <TextBox x:Name="PortBox" Grid.Row="2" Grid.Column="1" Theme="{StaticResource DarkTextBox}"
+                 Width="110" HorizontalAlignment="Left" Margin="0,4,0,6" VerticalAlignment="Center" />
+
+        <TextBlock Grid.Row="3" Text="{loc:Tr 'Домен:'}" Classes="label" />
+        <TextBox x:Name="DomainBox" Grid.Row="3" Grid.Column="1" Theme="{StaticResource DarkTextBox}"
+                 Margin="0,4,0,6" VerticalAlignment="Center" />
+
+        <TextBlock Grid.Row="4" Text="{loc:Tr 'Пользователь:'}" Classes="label" />
+        <TextBox x:Name="UserBox" Grid.Row="4" Grid.Column="1" Theme="{StaticResource DarkTextBox}"
+                 Margin="0,4,0,6" VerticalAlignment="Center" />
+
+        <TextBlock Grid.Row="5" Text="{loc:Tr 'Пароль:'}" Classes="label" />
+        <TextBox x:Name="PasswordInput" Grid.Row="5" Grid.Column="1" Theme="{StaticResource DarkTextBox}"
+                 PasswordChar="●" Margin="0,4,0,6" VerticalAlignment="Center" />
+
+        <StackPanel Grid.Row="6" Grid.Column="1" Margin="0,4,0,0">
+          <CheckBox x:Name="SavePasswordCheck"
+                    Theme="{StaticResource DarkCheckBox}"
+                    Content="{loc:Tr 'Сохранить пароль (нужен мастер-пароль)'}" />
+          <TextBlock Margin="0,4,0,0"
+                     TextWrapping="Wrap"
+                     Foreground="{StaticResource Muted}"
+                     FontSize="11.5"
+                     Text="{loc:Tr 'Пароль хранится в мастер-пароле (AES-256-GCM). Остальные настройки — в «Настройках машины».'}" />
+        </StackPanel>
+      </Grid>
+
+      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"
+                  Margin="22,6,22,18" Spacing="8">
+        <Button Theme="{StaticResource GhostButton}" Content="{loc:Tr 'Отмена'}" Width="96"
+                IsCancel="True" Click="Cancel_Click" />
+        <Button x:Name="OkButton" Theme="{StaticResource PrimaryButton}" Content="{loc:Tr 'Сохранить'}"
+                Width="120" IsDefault="True" Click="Ok_Click" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>

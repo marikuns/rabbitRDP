@@ -341,9 +341,13 @@ public static class ConfigLoader
 
                 if (profile.PasswordDirty)
                 {
-                    profile.PasswordEncrypted = string.IsNullOrEmpty(profile.Password)
-                        ? ""
-                        : VaultService.Encrypt(key, profile.Password);
+                    // An empty runtime password can simply mean the vault was
+                    // locked when the profile was edited (the password was
+                    // never decrypted), not that the user wants to forget it.
+                    // Keep the existing blob; unchecking "save password" is the
+                    // explicit way to remove a stored password.
+                    if (!string.IsNullOrEmpty(profile.Password))
+                        profile.PasswordEncrypted = VaultService.Encrypt(key, profile.Password);
                     profile.PasswordDirty = false;
                     profile.LegacyPassword = null;
                 }
@@ -551,8 +555,10 @@ public static class ConfigLoader
 
     /// <summary>
     /// Normalizes a custom monitor layout: drops invalid sizes, caps at 16
-    /// monitors and shifts the whole group so min(x) = min(y) = 0. Relative
-    /// positions, sizes and the primary flag are preserved.
+    /// monitors and shifts the whole group so min(x) = min(y) = 0. If the
+    /// monitors do not tile without gaps (FreeRDP rejects such layouts), the
+    /// layout is packed into a gap-free grid. Sizes and the primary flag are
+    /// preserved.
     /// </summary>
     public static List<MonitorLayout> NormalizeLayout(IEnumerable<MonitorLayout> monitors)
     {
@@ -566,18 +572,27 @@ public static class ConfigLoader
 
         var minX = list.Min(m => m.X);
         var minY = list.Min(m => m.Y);
-        if (minX == 0 && minY == 0)
-            return list;
-
-        foreach (var m in list)
+        if (minX != 0 || minY != 0)
         {
-            m.X -= minX;
-            m.Y -= minY;
+            foreach (var m in list)
+            {
+                m.X -= minX;
+                m.Y -= minY;
+            }
+
+            Log.WriteRaw("DEBUG", $"layout normalized: shift=({-minX},{-minY}), monitors={list.Count}");
+            if (list.Min(m => m.X) != 0 || list.Min(m => m.Y) != 0)
+                Log.WriteRaw("WARN", "layout normalization failed: min(x/y) != 0");
         }
 
-        Log.WriteRaw("DEBUG", $"layout normalized: shift=({-minX},{-minY}), monitors={list.Count}");
-        if (list.Min(m => m.X) != 0 || list.Min(m => m.Y) != 0)
-            Log.WriteRaw("WARN", "layout normalization failed: min(x/y) != 0");
+        if (!LiveLayout.IsContiguous(list))
+        {
+            var packed = LiveLayout.Compact(list);
+            Log.WriteRaw("WARN",
+                $"layout has gaps or overlaps (monitors={list.Count}); packed into a contiguous grid");
+            return packed;
+        }
+
         return list;
     }
 }

@@ -41,7 +41,7 @@ jobs:
       - name: Build portable projects
         run: |
           dotnet build RabbitRDP.Core/RabbitRDP.Core.csproj -c Release
-          dotnet build RabbitRDP.Avalonia/RabbitRDP.Avalonia.csproj -c Release
+          dotnet build RabbitRDP/RabbitRDP.csproj -c Release
           dotnet build Licensing/RabbitRDP.Licensing.Core/RabbitRDP.Licensing.Core.csproj -c Release
           dotnet build Licensing/RabbitRDP.Licensing/RabbitRDP.Licensing.csproj -c Release
           dotnet build server/RabbitRDP.LicenseServer/RabbitRDP.LicenseServer.csproj -c Release
@@ -49,7 +49,7 @@ jobs:
         run: |
           dotnet test tests/RabbitRDP.Core.Tests/RabbitRDP.Core.Tests.csproj -c Release
           dotnet test tests/RabbitRDP.Licensing.Tests/RabbitRDP.Licensing.Tests.csproj -c Release
-          dotnet test tests/RabbitRDP.Avalonia.Tests/RabbitRDP.Avalonia.Tests.csproj -c Release
+          dotnet test tests/RabbitRDP.Tests/RabbitRDP.Tests.csproj -c Release
 
   native-linux:
     name: Native shim (Linux)

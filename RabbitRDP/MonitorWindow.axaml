@@ -1,0 +1,151 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
+        xmlns:controls="clr-namespace:RabbitRDP.Controls"
+        xmlns:local="clr-namespace:RabbitRDP"
+        xmlns:loc="clr-namespace:RabbitRDP.Localization"
+        x:Class="RabbitRDP.MonitorWindow"
+        Icon="avares://RabbitRDP/Assets/favicon.png"
+        Title="RabbitRDP"
+        Width="640" Height="400"
+        MinWidth="420" MinHeight="230"
+        CanResize="True"
+        UseLayoutRounding="True"
+        SystemDecorations="None"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        WindowStartupLocation="Manual">
+  <Border x:Name="FrameBorder" Classes="windowFrame">
+    <Grid x:Name="RootGrid">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="30" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+      <!-- custom local chrome: drag / double-click fullscreen / buttons -->
+      <Border x:Name="Header" Grid.Row="0"
+              Background="#202026"
+              BorderBrush="#46464E"
+              BorderThickness="0,0,0,1"
+              PointerPressed="Header_PointerPressed"
+              PointerMoved="Header_PointerMoved">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <Ellipse x:Name="StateDot" Grid.Column="0" Width="8" Height="8"
+                   Fill="#FF3B30" Margin="12,0,10,0" VerticalAlignment="Center" />
+          <TextBlock x:Name="TitleText" Grid.Column="1"
+                     Foreground="#DCDCDC" FontSize="12"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <!-- negotiated session capabilities: bright when available, dimmed otherwise -->
+          <StackPanel x:Name="CapabilityStrip" Grid.Column="2" Orientation="Horizontal"
+                      VerticalAlignment="Center" Margin="8,0,6,0" Spacing="1">
+            <icons:SymbolIcon x:Name="AudioPlaybackIcon"
+                              Symbol="{x:Static local:Icons.AudioPlayback}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+            <icons:SymbolIcon x:Name="AudioCaptureIcon"
+                              Symbol="{x:Static local:Icons.AudioCapture}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+            <icons:SymbolIcon x:Name="ClipboardIcon"
+                              Symbol="{x:Static local:Icons.Clipboard}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+            <icons:SymbolIcon x:Name="PrintersIcon"
+                              Symbol="{x:Static local:Icons.Printers}"
+                              FontSize="14" IconVariant="Regular" Margin="3,0"
+                              VerticalAlignment="Center" />
+          </StackPanel>
+          <StackPanel Grid.Column="3" Orientation="Horizontal">
+            <Button x:Name="MinimizeButton" Width="38" Height="29"
+                    Theme="{StaticResource CaptionButton}"
+                    ToolTip.Tip="{loc:Tr 'Свернуть окно'}">
+              <icons:SymbolIcon Symbol="{x:Static local:Icons.Minimize}" FontSize="12" IconVariant="Regular" />
+            </Button>
+            <Button x:Name="FullscreenButton" Width="38" Height="29"
+                    Theme="{StaticResource CaptionButton}"
+                    ToolTip.Tip="{loc:Tr 'Развернуть на весь экран (Ctrl+F11)'}">
+              <icons:SymbolIcon Symbol="{x:Static local:Icons.Fullscreen}" FontSize="12" IconVariant="Regular" />
+            </Button>
+            <Button x:Name="CloseButton" Width="38" Height="29"
+                    Theme="{StaticResource CaptionCloseButton}"
+                    ToolTip.Tip="{loc:Tr 'Закрыть окно'}">
+              <icons:SymbolIcon Symbol="{x:Static local:Icons.Close}" FontSize="12" IconVariant="Regular" />
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- remote monitor image; overlay border/watermark live here -->
+      <Grid x:Name="ImageHost" Grid.Row="1" Background="#18181C" ClipToBounds="True"
+            Focusable="True"
+            PointerMoved="ImageHost_PointerMoved"
+            PointerPressed="ImageHost_PointerPressed"
+            PointerReleased="ImageHost_PointerReleased"
+            PointerWheelChanged="ImageHost_PointerWheel">
+        <Canvas x:Name="ImageCanvas">
+          <Image x:Name="Frame" Stretch="Fill" />
+          <Border x:Name="OverlayBorder" IsVisible="False" IsHitTestVisible="False" />
+          <Border x:Name="Watermark" IsVisible="False" IsHitTestVisible="False"
+                  CornerRadius="2" Padding="7,3">
+            <TextBlock x:Name="WatermarkText" FontSize="13" FontWeight="Bold" />
+          </Border>
+        </Canvas>
+
+        <!-- connection quality: toggled from the control bar, not persisted -->
+        <Border x:Name="ConnectionInfoOverlay" IsVisible="False"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
+                Margin="12" Padding="9,7" Width="236"
+                Background="#CC1B1B21" BorderBrush="#6646464E" BorderThickness="1"
+                CornerRadius="7" IsHitTestVisible="False" ZIndex="5">
+          <StackPanel>
+            <TextBlock x:Name="ConnectionInfoLine" FontSize="11"
+                       Foreground="{StaticResource Text}"
+                       Text="ping: -- ms, fps: 0, UDP: off" />
+            <Grid Margin="0,5,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="BitrateMaxText" FontSize="9"
+                           Foreground="{StaticResource Muted}" Text="max --" />
+                <Canvas Width="170" Height="28" ClipToBounds="True">
+                  <Polyline x:Name="BitrateLine" Stroke="{StaticResource Accent}"
+                            StrokeThickness="1.5" Points="0,28 170,28" />
+                </Canvas>
+              </StackPanel>
+              <TextBlock x:Name="BitrateText" Grid.Column="1" Margin="10,0,0,0"
+                         FontSize="10.5" Foreground="{StaticResource Muted}"
+                         VerticalAlignment="Center" Text="0 bit/s" />
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- connection lost: dim the image and show an app-styled card -->
+        <Grid x:Name="DisconnectedOverlay" IsVisible="False" Background="#B0000000">
+          <Border Background="{StaticResource Surface}"
+                  BorderBrush="{StaticResource Border}" BorderThickness="1"
+                  CornerRadius="12" Padding="24,20" Width="480" MaxWidth="560"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel>
+              <TextBlock x:Name="DisconnectedTitle"
+                         Foreground="{StaticResource Text}" FontSize="16"
+                         FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock x:Name="DisconnectedMessage" Margin="0,8,0,18"
+                         Foreground="{StaticResource Muted}" FontSize="12.5"
+                         TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <Button x:Name="OverlayReconnectButton" Content="{loc:Tr 'Переподключить'}"
+                        Theme="{StaticResource PrimaryButton}" MinWidth="150" />
+                <Button x:Name="OverlayCloseButton" Content="{loc:Tr 'Закрыть'}"
+                        Theme="{StaticResource SecondaryButton}" MinWidth="100" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Grid>
+
+      <!-- in-window control bar: present on every monitor window, clipped by it -->
+      <controls:ControlBarView x:Name="ControlBar" Grid.RowSpan="2" ZIndex="20" />
+    </Grid>
+  </Border>
+</Window>

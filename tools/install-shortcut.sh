@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Installs an application-menu / desktop shortcut for RabbitRDP.Avalonia.
+# Installs an application-menu / desktop shortcut for RabbitRDP.
 #
 #   tools/install-shortcut.sh [APPDIR] [--remove]
 #
-# APPDIR is the folder that contains RabbitRDP.Avalonia (or the release
+# APPDIR is the folder that contains RabbitRDP (or the release
 # launcher `rabbitrdp`). Without an argument the script tries the current
 # directory, ~/rabbitrdp-run, publish/linux and publish/avalonia-linux.
 set -euo pipefail
@@ -52,7 +52,7 @@ fi
 
 if [[ -z "$app_dir" ]]; then
     for candidate in "$PWD" "$HOME/rabbitrdp-run" "$root/publish/linux" "$root/publish/avalonia-linux"; do
-        if [[ -x "$candidate/RabbitRDP.Avalonia" || -x "$candidate/rabbitrdp" ]]; then
+        if [[ -x "$candidate/RabbitRDP" || -x "$candidate/rabbitrdp" ]]; then
             app_dir="$candidate"
             break
         fi
@@ -60,7 +60,7 @@ if [[ -z "$app_dir" ]]; then
 fi
 
 [[ -n "$app_dir" ]] || {
-    echo "ERROR: pass the folder with RabbitRDP.Avalonia, e.g." >&2
+    echo "ERROR: pass the folder with RabbitRDP, e.g." >&2
     echo "  tools/install-shortcut.sh ~/rabbitrdp-run" >&2
     exit 1
 }
@@ -68,11 +68,11 @@ app_dir="$(cd "$app_dir" && pwd)"
 
 if [[ -x "$app_dir/rabbitrdp" ]]; then
     exec_path="$app_dir/rabbitrdp"
-elif [[ -f "$app_dir/RabbitRDP.Avalonia" ]]; then
-    chmod +x "$app_dir/RabbitRDP.Avalonia"
-    exec_path="$app_dir/RabbitRDP.Avalonia"
+elif [[ -f "$app_dir/RabbitRDP" ]]; then
+    chmod +x "$app_dir/RabbitRDP"
+    exec_path="$app_dir/RabbitRDP"
 else
-    echo "ERROR: RabbitRDP.Avalonia was not found in $app_dir" >&2
+    echo "ERROR: RabbitRDP was not found in $app_dir" >&2
     exit 1
 fi
 
@@ -80,10 +80,10 @@ fi
 mkdir -p "$icon_dir" "$desktop_dir" "$(dirname "$desktop_file")"
 if [[ -f "$app_dir/rabbitrdp.png" ]]; then
     cp -f "$app_dir/rabbitrdp.png" "$icon_file"
-elif [[ -f "$app_dir/RabbitRDP.Avalonia.png" ]]; then
-    cp -f "$app_dir/RabbitRDP.Avalonia.png" "$icon_file"
-elif [[ -f "$root/rabbitrdp/Assets/favicon.png" ]]; then
-    cp -f "$root/rabbitrdp/Assets/favicon.png" "$icon_file"
+elif [[ -f "$app_dir/RabbitRDP.png" ]]; then
+    cp -f "$app_dir/RabbitRDP.png" "$icon_file"
+elif [[ -f "$root/RabbitRDP/Assets/favicon.png" ]]; then
+    cp -f "$root/RabbitRDP/Assets/favicon.png" "$icon_file"
 else
     echo "WARN: icon not found, the shortcut will use a generic icon" >&2
 fi
@@ -101,7 +101,7 @@ Exec="$exec_path" %U
 Icon=$icon_file
 Terminal=false
 Categories=Network;RemoteAccess;
-StartupWMClass=RabbitRDP.Avalonia
+StartupWMClass=RabbitRDP
 EOF
     chmod +x "$path"
 }

@@ -1,11 +1,11 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Builds a release package for the WPF client and packs it into dist.
+  Builds a release package for the Avalonia client and packs it into dist.
 
 .DESCRIPTION
   - builds the native shim (unless -SkipNative)
-  - publishes rabbitrdp (WPF) in Release into dist/RabbitRDP-<version>/
+  - publishes RabbitRDP in Release into dist/RabbitRDP-<version>/
   - copies native DLLs, config.example.json, app.ico, AGPL/third-party licenses,
     SHA256SUMS and SOURCE.md
   - refuses to package a GPL/nonfree FFmpeg or extra FFmpeg DLLs
@@ -130,22 +130,16 @@ if (Test-Path -LiteralPath $zipPath) {
 }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
-Write-Host "Publishing rabbitrdp (WPF) $Version..." -ForegroundColor Cyan
-Run 'dotnet' @(
-    'publish', (Join-Path $root 'rabbitrdp\RabbitRDP.csproj'),
-    '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
-    '-o', $stage, "-p:Version=$Version", '-nologo'
-)
 
-Write-Host "Publishing RabbitRDP.Avalonia $Version..." -ForegroundColor Cyan
+Write-Host "Publishing RabbitRDP $Version..." -ForegroundColor Cyan
 Run 'dotnet' @(
-    'publish', (Join-Path $root 'RabbitRDP.Avalonia\RabbitRDP.Avalonia.csproj'),
+    'publish', (Join-Path $root 'RabbitRDP\RabbitRDP.csproj'),
     '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
     '-p:PublishSingleFile=false',
     '-o', $stage, "-p:Version=$Version", '-nologo'
 )
 
-foreach ($exe in @('RabbitRDP.exe', 'RabbitRDP.Avalonia.exe')) {
+foreach ($exe in @('RabbitRDP.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $exe))) {
         Fail "expected client executable is missing from the package: $exe"
     }
@@ -320,9 +314,9 @@ foreach ($doc in @('LICENSE', 'THIRD_PARTY_LICENSES.md', 'SOURCE.md')) {
 }
 
 # Guarantee the template and tray icon are present.
-$configExample = Join-Path $root 'rabbitrdp\config.example.json'
-$wpfIcon = Join-Path $root 'rabbitrdp\app.ico'
-foreach ($file in @($configExample, $wpfIcon)) {
+$configExample = Join-Path $root 'RabbitRDP\config.example.json'
+$appIcon = Join-Path $root 'RabbitRDP\app.ico'
+foreach ($file in @($configExample, $appIcon)) {
     if (-not (Test-Path -LiteralPath $file)) {
         Fail "Required file was not found: $file"
     }
@@ -330,7 +324,7 @@ foreach ($file in @($configExample, $wpfIcon)) {
 
 Copy-Item -LiteralPath $configExample `
           -Destination (Join-Path $stage 'config.example.json') -Force
-Copy-Item -LiteralPath $wpfIcon -Destination (Join-Path $stage 'app.ico') -Force
+Copy-Item -LiteralPath $appIcon -Destination (Join-Path $stage 'app.ico') -Force
 
 # Never ship real credentials.
 $config = Join-Path $stage 'config.json'
