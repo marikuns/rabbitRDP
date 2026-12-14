@@ -51,6 +51,8 @@ public sealed partial class MonitorWindow : Window
     private bool _windowShown;
     private bool _closing;
     private bool _wasConnected;
+    private bool _autoReconnectSubscribed;
+    private bool _autoReconnectOverlayShown;
     private int _maxFps = 60;
     private string _scalingQuality = "high";
     private Rect _lastImageRect;
@@ -145,7 +147,16 @@ public sealed partial class MonitorWindow : Window
         FullscreenButton.Click += (_, _) => ToggleFullscreen();
         CloseButton.Click += (_, _) => Close();
         OverlayReconnectButton.Click += (_, _) => _reconnect?.Invoke();
+        OverlayCancelAutoReconnectButton.Click += (_, _) =>
+            Controller?.CancelAutoReconnect("overlay button");
         OverlayCloseButton.Click += (_, _) => Close();
+
+        var autoReconnect = Controller?.AutoReconnect;
+        if (autoReconnect is not null)
+        {
+            autoReconnect.Changed += OnAutoReconnectChanged;
+            _autoReconnectSubscribed = true;
+        }
 
         ImageHost.PropertyChanged += (_, e) =>
         {
@@ -202,6 +213,13 @@ public sealed partial class MonitorWindow : Window
             _uiTimer.Stop();
             StopConnectionInfoTimer();
             PropertyChanged -= OnWindowPropertyChanged;
+            if (_autoReconnectSubscribed)
+            {
+                var autoReconnect = Controller?.AutoReconnect;
+                if (autoReconnect is not null)
+                    autoReconnect.Changed -= OnAutoReconnectChanged;
+                _autoReconnectSubscribed = false;
+            }
             session.DesktopResized -= OnDesktopResized;
             session.StateChanged -= OnSessionStateChanged;
             session.CursorChanged -= OnCursorChanged;
@@ -647,13 +665,32 @@ public sealed partial class MonitorWindow : Window
             if (state == 2)
             {
                 _wasConnected = true;
+                _lastDisconnectState = 0;
+                _lastDisconnectInfo = "";
+                _autoReconnectOverlayShown = false;
                 OverlayReconnectButton.IsEnabled = true;
+                OverlayCancelAutoReconnectButton.IsVisible = false;
                 HideDisconnected();
+            }
+            else if (CurrentAutoReconnectSnapshot().Active)
+            {
+                if (!string.IsNullOrWhiteSpace(info))
+                {
+                    _lastDisconnectInfo = info.Trim();
+                    _lastDisconnectState = state;
+                }
+                else if ((state is 0 or 3) &&
+                         !(state == 0 && _lastDisconnectState == 3))
+                {
+                    _lastDisconnectState = state;
+                }
+                ShowAutoReconnect(CurrentAutoReconnectSnapshot());
             }
             else if (state == 1)
             {
                 // soft reconnect: keep the last frame, show progress if the overlay is open
                 OverlayReconnectButton.IsEnabled = false;
+                OverlayCancelAutoReconnectButton.IsVisible = false;
                 if (DisconnectedOverlay.IsVisible)
                 {
                     DisconnectedTitle.Text = Loc.T("Переподключение…");
@@ -664,6 +701,7 @@ public sealed partial class MonitorWindow : Window
             else
             {
                 OverlayReconnectButton.IsEnabled = true;
+                OverlayCancelAutoReconnectButton.IsVisible = false;
                 _cursorUpdate = null;
                 ApplyCursor();
                 ShowDisconnected(state, info);
@@ -673,6 +711,53 @@ public sealed partial class MonitorWindow : Window
             if (_connectionInfoVisible)
                 ResetConnectionInfo();
         });
+    }
+
+    private AutoReconnectSnapshot CurrentAutoReconnectSnapshot() =>
+        Controller?.AutoReconnect.Snapshot ?? AutoReconnectSnapshot.Inactive;
+
+    private void OnAutoReconnectChanged()
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            ApplyAutoReconnectOverlay();
+        else
+            Dispatcher.UIThread.Post(ApplyAutoReconnectOverlay);
+    }
+
+    private void ApplyAutoReconnectOverlay()
+    {
+        if (_closing)
+            return;
+
+        var snapshot = CurrentAutoReconnectSnapshot();
+        if (snapshot.Active)
+        {
+            ShowAutoReconnect(snapshot);
+            return;
+        }
+
+        if (DisconnectedOverlay.IsVisible && !_session.IsConnected)
+        {
+            OverlayReconnectButton.IsEnabled = true;
+            OverlayCancelAutoReconnectButton.IsVisible = false;
+            ShowDisconnected(_lastDisconnectState, _lastDisconnectInfo);
+        }
+    }
+
+    private void ShowAutoReconnect(AutoReconnectSnapshot snapshot)
+    {
+        DisconnectedTitle.Text = Loc.T("Переподключение…");
+        DisconnectedMessage.Text = Loc.F("Попытка {0} · осталось {1} с",
+            Math.Max(1, snapshot.Attempt), snapshot.RemainingSeconds);
+        OverlayReconnectButton.IsEnabled = false;
+        OverlayCancelAutoReconnectButton.IsVisible = true;
+        DisconnectedOverlay.IsVisible = true;
+        ControlBar.HideToTail();
+        if (!_autoReconnectOverlayShown)
+        {
+            _autoReconnectOverlayShown = true;
+            Log.WriteRaw("INFO", $"monitor {_index + 1}: auto-reconnect overlay shown");
+        }
     }
 
     /// <summary>Toggles the per-window connection info overlay.</summary>
@@ -848,61 +933,71 @@ public sealed partial class MonitorWindow : Window
         TitleText.Text = Loc.F("{0}  ·  монитор {1}  ({2}×{3})", _profileName, _index + 1,
             _remote.Width, _remote.Height);
         if (DisconnectedOverlay.IsVisible)
-            ShowDisconnected(_lastDisconnectState, _lastDisconnectInfo);
+        {
+            var snapshot = CurrentAutoReconnectSnapshot();
+            if (snapshot.Active)
+                ShowAutoReconnect(snapshot);
+            else
+                ShowDisconnected(_lastDisconnectState, _lastDisconnectInfo);
+        }
     });
 
     private void ShowDisconnected(int state, string info)
     {
-        _lastDisconnectState = state;
-        _lastDisconnectInfo = info ?? "";
-        var reason = info?.Trim() ?? "";
+        var incoming = info?.Trim() ?? "";
+        // Keep the last real reason across an internal srdp_stop() that reports
+        // DISCONNECTED without info (e.g. after cancelling an auto-reconnect).
+        if (incoming.Length > 0 || string.IsNullOrWhiteSpace(_lastDisconnectInfo))
+        {
+            _lastDisconnectInfo = incoming;
+        }
+        var effectiveState = state == 0 && incoming.Length == 0
+            ? _lastDisconnectState
+            : state;
+        _lastDisconnectState = effectiveState;
+
+        var reason = _lastDisconnectInfo;
+        var kind = DisconnectReasonClassifier.Classify(effectiveState, reason, _wasConnected);
         string title;
         string message;
 
-        if (Contains(reason, "another user") || Contains(reason, "other connection") ||
-            Contains(reason, "another connection") || Contains(reason, "другой пользователь"))
+        switch (kind)
         {
-            title = Loc.T("Подключился другой пользователь");
-            message = Loc.T("Сеанс был перехвачен другим подключением. Можно переподключиться или закрыть окно.");
-        }
-        else if (Contains(reason, "idle timeout") || Contains(reason, "тайм-аут"))
-        {
-            title = Loc.T("Сессия завершена по тайм-ауту");
-            message = Loc.T("Сервер завершил сеанс из-за неактивности. Можно переподключиться.");
-        }
-        else if (Contains(reason, "logoff") || Contains(reason, "log off") ||
-                 Contains(reason, "заверш"))
-        {
-            title = Loc.T("Сеанс завершён");
-            message = Loc.T("Пользователь или сервер завершил сеанс. Можно подключиться заново.");
-        }
-        else if (Contains(reason, "out of memory") || Contains(reason, "driver") ||
-                 Contains(reason, "crash") || Contains(reason, "not ready"))
-        {
-            title = Loc.T("Ошибка на стороне сервера");
-            message = Loc.T("Сервер не смог продолжить сеанс. Подробности в логе; можно попробовать переподключиться.");
-        }
-        else if (Contains(reason, "denied") || Contains(reason, "privileges") ||
-                 Contains(reason, "not allowed"))
-        {
-            title = Loc.T("Доступ запрещён");
-            message = Loc.T("Сервер отклонил подключение. Проверьте права учётной записи и политики RDP.");
-        }
-        else if (!_wasConnected)
-        {
-            title = Loc.T("Не удалось подключиться");
-            message = string.IsNullOrWhiteSpace(reason)
-                ? Loc.T("Проверьте сеть, адрес и учётные данные.")
-                : reason;
-        }
-        else
-        {
-            title = state == 3 ? Loc.T("Соединение разорвано") : Loc.T("Сессия завершена");
-            message = string.IsNullOrWhiteSpace(reason)
-                ? Loc.T("Соединение с удалённой машиной потеряно.")
-                : reason;
+            case DisconnectReasonKind.AnotherUser:
+                title = Loc.T("Подключился другой пользователь");
+                message = Loc.T("Сеанс был перехвачен другим подключением. Можно переподключиться или закрыть окно.");
+                break;
+            case DisconnectReasonKind.IdleTimeout:
+                title = Loc.T("Сессия завершена по тайм-ауту");
+                message = Loc.T("Сервер завершил сеанс из-за неактивности. Можно переподключиться.");
+                break;
+            case DisconnectReasonKind.Logoff:
+                title = Loc.T("Сеанс завершён");
+                message = Loc.T("Пользователь или сервер завершил сеанс. Можно подключиться заново.");
+                break;
+            case DisconnectReasonKind.ServerError:
+                title = Loc.T("Ошибка на стороне сервера");
+                message = Loc.T("Сервер не смог продолжить сеанс. Подробности в логе; можно попробовать переподключиться.");
+                break;
+            case DisconnectReasonKind.AccessDenied:
+                title = Loc.T("Доступ запрещён");
+                message = Loc.T("Сервер отклонил подключение. Проверьте права учётной записи и политики RDP.");
+                break;
+            case DisconnectReasonKind.ConnectFailed:
+                title = Loc.T("Не удалось подключиться");
+                message = string.IsNullOrWhiteSpace(reason)
+                    ? Loc.T("Проверьте сеть, адрес и учётные данные.")
+                    : reason;
+                break;
+            default:
+                title = effectiveState == 3 ? Loc.T("Соединение разорвано") : Loc.T("Сессия завершена");
+                message = string.IsNullOrWhiteSpace(reason)
+                    ? Loc.T("Соединение с удалённой машиной потеряно.")
+                    : reason;
+                break;
         }
 
+        _autoReconnectOverlayShown = false;
         DisconnectedTitle.Text = title;
         DisconnectedMessage.Text = message;
         DisconnectedOverlay.IsVisible = true;
@@ -913,9 +1008,6 @@ public sealed partial class MonitorWindow : Window
     }
 
     private void HideDisconnected() => DisconnectedOverlay.IsVisible = false;
-
-    private static bool Contains(string text, string value) =>
-        text.Contains(value, StringComparison.OrdinalIgnoreCase);
 
     // ------------------------------------------------------------------
     // fullscreen

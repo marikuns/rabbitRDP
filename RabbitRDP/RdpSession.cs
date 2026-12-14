@@ -55,6 +55,12 @@ internal sealed class RdpSession : IDisposable, IDebugPreviewSource, IFrameTarge
     private bool _clipboardBusy;
     private TaskCompletionSource<LiveLayoutResult>? _layoutRequest;
 
+    private sealed record ConnectArgs(
+        string Host, int Port, string Username, string Password, string Domain,
+        MonitorLayout[] Monitors, int LogLevel, QualitySettings Quality, bool EnableMicrophone);
+
+    private ConnectArgs? _connectArgs;
+
     public event Action<int, int>? DesktopResized;
     public event Action<int, string>? StateChanged;
     public event Action<int, string>? LogReceived;
@@ -105,14 +111,31 @@ internal sealed class RdpSession : IDisposable, IDebugPreviewSource, IFrameTarge
                       IReadOnlyList<MonitorLayout> monitors, int logLevel, QualitySettings quality,
                       bool enableMicrophone = false)
     {
+        var copy = new MonitorLayout[monitors.Count];
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var m = monitors[i];
+            copy[i] = new MonitorLayout(m.X, m.Y, m.Width, m.Height, m.Primary);
+        }
+
+        _connectArgs = new ConnectArgs(host, port, username, password, domain, copy,
+                                       logLevel, quality, enableMicrophone);
+        StartNative(_connectArgs);
+    }
+
+    private void StartNative(ConnectArgs args)
+    {
         _current = this;
-        _profileAudio = quality.Audio;
-        _profileMicrophone = enableMicrophone;
-        _profileClipboard = quality.Clipboard;
+        _profileAudio = args.Quality.Audio;
+        _profileMicrophone = args.EnableMicrophone;
+        _profileClipboard = args.Quality.Clipboard;
+        _connected = false;
+        Volatile.Write(ref _state, 0);
         Interlocked.Exchange(ref _capabilities, 0);
 
-        var mons = new int[monitors.Count * 6];
-        for (var i = 0; i < monitors.Count; i++)
+        var monitors = args.Monitors;
+        var mons = new int[monitors.Length * 6];
+        for (var i = 0; i < monitors.Length; i++)
         {
             var m = monitors[i];
             mons[i * 6 + 0] = m.X;
@@ -123,22 +146,23 @@ internal sealed class RdpSession : IDisposable, IDebugPreviewSource, IFrameTarge
             mons[i * 6 + 5] = i;
         }
 
+        var quality = args.Quality;
         var cfg = new Native.SrdpConfig
         {
-            Host = host,
-            Port = port,
-            Username = username,
-            Password = password,
-            Domain = domain,
-            MonitorCount = monitors.Count,
+            Host = args.Host,
+            Port = args.Port,
+            Username = args.Username,
+            Password = args.Password,
+            Domain = args.Domain,
+            MonitorCount = monitors.Length,
             Monitors = Marshal.AllocHGlobal(mons.Length * 4),
-            LogLevel = Math.Clamp(logLevel, 0, 5),
+            LogLevel = Math.Clamp(args.LogLevel, 0, 5),
             EnableAudio = quality.Audio ? 1 : 0,
             EnableClipboard = quality.Clipboard ? 1 : 0,
             EnableUdp = quality.Udp ? 1 : 0,
             FrameAck = Math.Clamp(quality.FrameAck, 0, 16),
             EnableGfx = quality.GfxMode != 0 ? 1 : 0,
-            EnableMicrophone = enableMicrophone ? 1 : 0,
+            EnableMicrophone = args.EnableMicrophone ? 1 : 0,
             ColorDepth = quality.ColorDepth == 16 ? 16 : 32,
             GfxMode = Math.Clamp(quality.GfxMode, 0, 3),
             DisableWallpaper = quality.DisableWallpaper ? 1 : 0,
@@ -175,6 +199,44 @@ internal sealed class RdpSession : IDisposable, IDebugPreviewSource, IFrameTarge
         }
         _started = true;
         StartClipboardSync();
+    }
+
+    /// <summary>
+    /// Restarts the native connection in place using the last start arguments.
+    /// Local windows and their geometry stay alive because the same session
+    /// object is reused; only the native connection is recreated.
+    /// </summary>
+    public bool RestartConnection()
+    {
+        var args = _connectArgs;
+        if (args is null)
+            return false;
+
+        StopClipboardSync();
+        CancelLayoutRequest();
+        CertificatePrompt.Cancel();
+        if (_started)
+        {
+            _started = false;
+            Native.srdp_stop();
+        }
+
+        _connected = false;
+        Volatile.Write(ref _state, 0);
+        Interlocked.Exchange(ref _capabilities, 0);
+        _lastClipboardText = null;
+        _current = this;
+
+        try
+        {
+            StartNative(args);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"in-place reconnect failed: {ex.Message}");
+            return false;
+        }
     }
 
     public void Stop()

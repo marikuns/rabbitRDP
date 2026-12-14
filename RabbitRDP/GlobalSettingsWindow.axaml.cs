@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -41,6 +42,15 @@ public sealed partial class GlobalSettingsWindow : Window
         var paid = LicenseRuntime.State.IsPaid;
         AutoUpdateCard.IsVisible = paid;
         AutoUpdateHint.IsVisible = paid;
+        AutoReconnectCard.IsVisible = paid;
+        AutoReconnectHint.IsVisible = paid;
+        AutoReconnectCheck.IsChecked = controller.Root.AutoReconnect;
+        AutoReconnectSecondsBox.Text = AutoReconnectPolicy
+            .NormalizeSeconds(controller.Root.AutoReconnectSeconds)
+            .ToString(CultureInfo.InvariantCulture);
+        AutoReconnectSecondsBox.IsEnabled = AutoReconnectCheck.IsChecked == true;
+        AutoReconnectCheck.IsCheckedChanged += (_, _) =>
+            AutoReconnectSecondsBox.IsEnabled = AutoReconnectCheck.IsChecked == true;
         BuildLanguageOptions(controller.Root.Language);
         _buttons = ControlBarButtonCatalog.Normalize(controller.Root.ControlBarButtons);
         _hotkeys = HotkeyCatalog.Normalize(controller.Root.Hotkeys);
@@ -387,7 +397,15 @@ public sealed partial class GlobalSettingsWindow : Window
         _controller.Root.AutoConnectLast = AutoConnectCheck.IsChecked == true;
         _controller.Root.DebugPreview = DebugPreviewCheck.IsChecked == true;
         if (LicenseRuntime.State.IsPaid)
+        {
             _controller.Root.AutoUpdate = AutoUpdateCheck.IsChecked == true;
+            _controller.Root.AutoReconnect = AutoReconnectCheck.IsChecked == true;
+            _controller.Root.AutoReconnectSeconds =
+                int.TryParse(AutoReconnectSecondsBox.Text?.Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out var seconds)
+                    ? AutoReconnectPolicy.NormalizeSeconds(seconds)
+                    : AutoReconnectPolicy.NormalizeSeconds(_controller.Root.AutoReconnectSeconds);
+        }
         if (LanguageCombo.SelectedItem is LanguageOption language)
         {
             _controller.Root.Language = language.Code;
@@ -403,6 +421,8 @@ public sealed partial class GlobalSettingsWindow : Window
         Log.WriteRaw("INFO",
             $"global settings: autoConnectLast={_controller.Root.AutoConnectLast}, " +
             $"debugPreview={_controller.Root.DebugPreview}, " +
+            $"autoReconnect={_controller.Root.AutoReconnect}, " +
+            $"autoReconnectSeconds={_controller.Root.AutoReconnectSeconds}, " +
             $"controlBarButtons={_controller.Root.ControlBarButtons?.Count ?? 0}");
 
         Close(true);

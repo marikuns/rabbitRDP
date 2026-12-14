@@ -142,6 +142,10 @@ public sealed class AppConfig
     public bool DebugPreview { get; set; }
     /// <summary>Global: check GitHub for updates (Pro/VIP only); enabled by default.</summary>
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>Global: auto-reconnect after an unexpected disconnect (Pro/VIP only); enabled by default.</summary>
+    public bool AutoReconnect { get; set; } = true;
+    /// <summary>Global: auto-reconnect window in seconds (5..300, default 30).</summary>
+    public int AutoReconnectSeconds { get; set; } = AutoReconnectPolicy.DefaultSeconds;
     /// <summary>Global UI language code (e.g. "en", "ru"); empty = system auto selection.</summary>
     public string Language { get; set; } = "";
     /// <summary>Global: ordered control-bar buttons with visibility (absent = defaults).</summary>
@@ -280,6 +284,9 @@ public static class ConfigLoader
         // global hotkeys: known actions only, defaults for invalid or missing gestures
         root.Hotkeys = HotkeyCatalog.Normalize(root.Hotkeys);
 
+        // auto-reconnect window: clamp legacy or hand-edited values to the supported range
+        root.AutoReconnectSeconds = AutoReconnectPolicy.NormalizeSeconds(root.AutoReconnectSeconds);
+
         // stable ids: legacy configs get one, duplicate ids are regenerated
         var usedIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var profile in root.Connections)
@@ -316,6 +323,7 @@ public static class ConfigLoader
     {
         root.ControlBarButtons = ControlBarButtonCatalog.Normalize(root.ControlBarButtons);
         root.Hotkeys = HotkeyCatalog.Normalize(root.Hotkeys);
+        root.AutoReconnectSeconds = AutoReconnectPolicy.NormalizeSeconds(root.AutoReconnectSeconds);
         SyncVault(root);
         var json = JsonSerializer.Serialize(root, WriteOptions);
         File.WriteAllText(path, json);

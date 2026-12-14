@@ -65,6 +65,12 @@ public sealed class AppController
     private DispatcherTimer? _deferredReconnect;
     private ConnectionProfile? _deferredReconnectProfile;
 
+    /// <summary>Pro/VIP auto-reconnect after an unexpected connection loss.</summary>
+    public AutoReconnectCoordinator AutoReconnect { get; }
+    private readonly DispatcherTimer _autoReconnectTimer;
+    private bool _wasConnected;
+    private volatile bool _suppressAutoReconnect;
+
     /// <summary>Debounces local display changes (dock/undock) before a live layout attempt.</summary>
     private DispatcherTimer? _displayDebounce;
     private bool _liveLayoutBusy;
@@ -98,6 +104,12 @@ public sealed class AppController
             _displayDebounce!.Stop();
             await ApplyLocalDisplayLayoutAsync();
         };
+
+        AutoReconnect = new AutoReconnectCoordinator(TryAutoReconnectAttempt);
+        AutoReconnect.Stopped += OnAutoReconnectStopped;
+        _autoReconnectTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _autoReconnectTimer.Tick += (_, _) => AutoReconnect.Tick();
+        LicenseRuntime.Changed += OnLicenseChanged;
     }
 
     private void HookScreens(Window window)
@@ -222,6 +234,7 @@ public sealed class AppController
     /// <summary>Reconnect with the current profile (overlay button / panel).</summary>
     public void ReconnectCurrent()
     {
+        CancelAutoReconnect("manual reconnect");
         if (Session.IsConnecting)
         {
             Log.WriteRaw("INFO", "reconnect ignored: already connecting");
@@ -636,6 +649,10 @@ public sealed class AppController
     /// <summary>Creates the session + windows and starts the RDP connection.</summary>
     public void Start()
     {
+        CancelAutoReconnect("new session");
+        _wasConnected = false;
+        _suppressAutoReconnect = false;
+
         var cfg = Config;
         var quality = QualitySettings.FromProfile(cfg);
 
@@ -985,18 +1002,101 @@ public sealed class AppController
         if (_windows.Any(w => w.IsVisible))
             return;
 
+        CancelAutoReconnect("no monitor windows");
         CaptureWindowLayouts();
         SaveRoot();
 
+        _suppressAutoReconnect = true;
         try
         {
             Session.Stop();
+            _wasConnected = false;
             Log.WriteRaw("INFO", "session stopped: no monitor windows");
         }
         catch (Exception ex)
         {
             Log.WriteRaw("ERROR", $"session stop failed: {ex.Message}");
         }
+        finally
+        {
+            _suppressAutoReconnect = false;
+        }
+    }
+
+    /// <summary>Cancels an active auto-reconnect and aborts an in-flight attempt.</summary>
+    public void CancelAutoReconnect(string reason)
+    {
+        if (!AutoReconnect.IsActive)
+            return;
+
+        var wasAttempting = AutoReconnect.Snapshot.Attempting;
+        Log.WriteRaw("INFO", $"auto-reconnect: cancel requested ({reason})");
+        AutoReconnect.Cancel();
+        _autoReconnectTimer.Stop();
+
+        if (!wasAttempting)
+            return;
+
+        _suppressAutoReconnect = true;
+        try
+        {
+            Session.Stop();
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"auto-reconnect: abort attempt failed: {ex.Message}");
+        }
+        finally
+        {
+            _suppressAutoReconnect = false;
+        }
+    }
+
+    private bool TryAutoReconnectAttempt()
+    {
+        Log.WriteRaw("INFO", $"auto-reconnect: attempt {AutoReconnect.Snapshot.Attempt}");
+        try
+        {
+            if (Session.TrySoftReconnect())
+                return true;
+            if (Session.RestartConnection())
+                return true;
+        }
+        catch (Exception ex)
+        {
+            Log.WriteRaw("ERROR", $"auto-reconnect: attempt failed: {ex.Message}");
+        }
+
+        Log.WriteRaw("WARN", "auto-reconnect: could not start connection attempt");
+        return false;
+    }
+
+    private void OnAutoReconnectStopped(AutoReconnectStopReason reason)
+    {
+        _autoReconnectTimer.Stop();
+        var detail = reason switch
+        {
+            AutoReconnectStopReason.Connected => "connected",
+            AutoReconnectStopReason.Expired => "window expired",
+            AutoReconnectStopReason.Cancelled => "cancelled",
+            _ => reason.ToString(),
+        };
+        Log.WriteRaw(reason == AutoReconnectStopReason.Connected ? "INFO" : "WARN",
+            $"auto-reconnect: stopped ({detail})");
+    }
+
+    private void OnLicenseChanged()
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            ApplyLicenseChange();
+        else
+            Dispatcher.UIThread.Post(ApplyLicenseChange);
+    }
+
+    private void ApplyLicenseChange()
+    {
+        if (AutoReconnect.IsActive && !LicenseRuntime.State.IsPaid)
+            CancelAutoReconnect("license is no longer Pro/VIP");
     }
 
     /// <summary>
@@ -1031,6 +1131,68 @@ public sealed class AppController
         Log.WriteRaw(state == 2 ? "INFO" : "WARN", $"session state changed: {state}{detail}");
         if (state is 0 or 3)
             Disconnected?.Invoke();
+
+        var suppressed = _suppressAutoReconnect;
+        if (Dispatcher.UIThread.CheckAccess())
+            HandleSessionState(state, info, suppressed);
+        else
+            Dispatcher.UIThread.Post(() => HandleSessionState(state, info, suppressed));
+    }
+
+    private void HandleSessionState(int state, string info, bool suppressed)
+    {
+        if (state == 2)
+        {
+            _wasConnected = true;
+            AutoReconnect.OnConnected();
+            return;
+        }
+
+        if (state == 1)
+            return;
+
+        if (state is not (0 or 3) || suppressed)
+            return;
+
+        var kind = DisconnectReasonClassifier.Classify(state, info, _wasConnected);
+
+        if (AutoReconnect.IsActive)
+        {
+            // srdp_stop() inside our own in-place restart emits DISCONNECTED(0).
+            if (state == 0 && AutoReconnect.Snapshot.Attempting)
+                return;
+
+            if (AutoReconnect.Snapshot.Attempting)
+            {
+                if (kind is not (DisconnectReasonKind.ConnectionLost or DisconnectReasonKind.SessionEnded))
+                {
+                    Log.WriteRaw("WARN",
+                        $"auto-reconnect: terminal reason during attempt ({kind}): {info}");
+                    AutoReconnect.Cancel();
+                    return;
+                }
+
+                AutoReconnect.OnAttemptFailed();
+                return;
+            }
+
+            if (kind is not (DisconnectReasonKind.ConnectionLost or DisconnectReasonKind.SessionEnded))
+            {
+                Log.WriteRaw("WARN", $"auto-reconnect: terminal reason ({kind}): {info}");
+                AutoReconnect.Cancel();
+            }
+            return;
+        }
+
+        if (!AutoReconnectPolicy.CanStart(LicenseRuntime.State.IsPaid, Root.AutoReconnect,
+                _wasConnected, kind))
+            return;
+
+        var seconds = AutoReconnectPolicy.NormalizeSeconds(Root.AutoReconnectSeconds);
+        Log.WriteRaw("INFO",
+            $"auto-reconnect: unexpected disconnect ({kind}), window {seconds}s");
+        AutoReconnect.Start(TimeSpan.FromSeconds(seconds));
+        _autoReconnectTimer.Start();
     }
 
     // ------------------------------------------------------------------
@@ -1184,6 +1346,7 @@ public sealed class AppController
     public void Teardown(bool closeWindows, bool captureLayout = true)
     {
         Log.WriteRaw("INFO", "tearing down session");
+        CancelAutoReconnect("teardown");
 
         if (captureLayout)
         {
@@ -1193,13 +1356,19 @@ public sealed class AppController
             SaveRoot();
         }
 
+        _suppressAutoReconnect = true;
         try
         {
             Session.Stop();
+            _wasConnected = false;
         }
         catch (Exception ex)
         {
             Log.WriteRaw("ERROR", $"session stop failed: {ex.Message}");
+        }
+        finally
+        {
+            _suppressAutoReconnect = false;
         }
 
         foreach (var w in _windows.ToList())

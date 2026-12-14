@@ -136,6 +136,9 @@
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
                 <Button x:Name="OverlayReconnectButton" Content="{loc:Tr 'Переподключить'}"
                         Theme="{StaticResource PrimaryButton}" MinWidth="150" />
+                <Button x:Name="OverlayCancelAutoReconnectButton" Content="{loc:Tr 'Отменить'}"
+                        Theme="{StaticResource SecondaryButton}" MinWidth="100"
+                        IsVisible="False" />
                 <Button x:Name="OverlayCloseButton" Content="{loc:Tr 'Закрыть'}"
                         Theme="{StaticResource SecondaryButton}" MinWidth="100" />
               </StackPanel>

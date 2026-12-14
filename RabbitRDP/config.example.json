@@ -2,6 +2,8 @@
   "lastConnection": "My server",
   "debugPreview": false,
   "autoUpdate": true,
+  "autoReconnect": true,
+  "autoReconnectSeconds": 30,
   "language": "",
   "controlBarButtons": [
     { "id": "connections", "visible": true },

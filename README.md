@@ -32,6 +32,7 @@ client (`RabbitRDP`), which runs on Windows, X11 and Wayland.
 | 🖱 **Real input** | Mouse and keyboard are remapped into shared desktop coordinates: dragging between windows, Win, Alt+Tab, remote cursors with hotspot and DPI. |
 | 🔐 **Passwords under lock** | AES-256-GCM with a master password that is never stored on disk. License keys are verified offline. |
 | 🎁 **Free without limits** | All monitors, all profiles and clean video — no key, no network. Pro/VIP are optional donations. |
+| 🔄 **Auto-reconnect (Pro/VIP)** | After an unexpected disconnect the client retries automatically for 30 seconds by default, keeping the local monitor windows. The window and switch are in global settings. |
 
 ## Screenshots
 
@@ -115,6 +116,16 @@ package (Windows zip, Linux tar.gz or AppImage), verifies its GitHub SHA-256 dig
 offers to restart. If the restart is postponed, the prepared update is installed on the
 next normal exit. `config.json` and the license store are never touched. The global
 settings have an **Check for updates automatically (Pro/VIP)** switch.
+
+### Automatic reconnect (Pro/VIP)
+
+If an established RDP session drops unexpectedly, Pro and VIP clients retry the
+connection for 30 seconds by default without recreating the local monitor windows.
+The monitor overlay shows the attempt number, a countdown and a **Cancel** button.
+Terminal server reasons (logoff, take-over by another user, idle timeout, access
+denied, server error) and initial connection failures are not retried. In global
+settings, Pro/VIP can disable auto-reconnect or change the window (5–300 seconds).
+Free keeps the manual **Reconnect** button.
 
 ### Interface language
 

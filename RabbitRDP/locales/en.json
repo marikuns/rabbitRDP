@@ -288,6 +288,11 @@
     "Обновление {0} готово. Перезапуск разорвёт активную RDP-сессию. Перезапустить сейчас?": "Update {0} is ready. Restarting will disconnect the active RDP session. Restart now?",
     "Обновление {0} готово. Перезапустить RabbitRDP сейчас?": "Update {0} is ready. Restart RabbitRDP now?",
     "Не удалось запустить установку обновления: {0}": "Could not start the update installer: {0}",
-    "Нет прав на запись в папку программы. Скачайте обновление вручную со страницы релиза.": "The application folder is not writable. Download the update manually from the release page."
+    "Нет прав на запись в папку программы. Скачайте обновление вручную со страницы релиза.": "The application folder is not writable. Download the update manually from the release page.",
+    "Автоматически переподключаться при обрыве (Pro/VIP)": "Reconnect automatically after a disconnect (Pro/VIP)",
+    "Окно переподключения, с": "Reconnect window, s",
+    "Попытки выполняются с интервалом 3 секунды, пока не истечёт окно. Не запускается при завершении сеанса и ошибке первого подключения.": "Retries run every 3 seconds until the window expires. Not used for session termination or initial connection failures.",
+    "Попытка {0} · осталось {1} с": "Attempt {0} · {1} s left",
+    "Отменить": "Cancel"
   }
 }

@@ -75,6 +75,27 @@
                        Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
                        Margin="0,0,0,14"
                        Text="{loc:Tr 'Проверка выполняется при запуске и раз в сутки. Скачивание начинается только после нажатия бейджа «Обновить».'}" />
+
+            <Border x:Name="AutoReconnectCard" IsVisible="False"
+                    Background="{StaticResource Surface}" CornerRadius="9"
+                    BorderBrush="{StaticResource BorderSoft}" BorderThickness="1"
+                    Padding="14,12" Margin="0,0,0,14">
+              <StackPanel>
+                <CheckBox x:Name="AutoReconnectCheck" Theme="{StaticResource DarkCheckBox}"
+                          Content="{loc:Tr 'Автоматически переподключаться при обрыве (Pro/VIP)'}" />
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+                  <TextBlock Text="{loc:Tr 'Окно переподключения, с'}"
+                             Foreground="{StaticResource Text}" FontSize="12.5"
+                             VerticalAlignment="Center" />
+                  <TextBox x:Name="AutoReconnectSecondsBox" Theme="{StaticResource DarkTextBox}"
+                           Width="90" MaxLength="3" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock x:Name="AutoReconnectHint" IsVisible="False"
+                       Foreground="{StaticResource Muted}" FontSize="11.5" TextWrapping="Wrap"
+                       Margin="0,0,0,14"
+                       Text="{loc:Tr 'Попытки выполняются с интервалом 3 секунды, пока не истечёт окно. Не запускается при завершении сеанса и ошибке первого подключения.'}" />
           </StackPanel>
         </ScrollViewer>
 
