@@ -16,9 +16,13 @@ release must be complete.
 5. Make sure the tag is `v<version>` and the release is not marked as a
    pre-release. GitHub must attach a `sha256:` digest to every asset; the client
    verifies it before installing.
-6. Smoke-test the update flow with a Pro/VIP key on Windows, Linux tar.gz and
+6. Append the release to the bilingual website changelog in
+   `web2/scripts/content/changelog.mjs` (both `ru` and `en` entries with the
+   version, date, GitHub Release link and highlights), then rebuild and publish
+   the site (`cd web2 && npm run build`, `web2/update-site.ps1`).
+7. Smoke-test the update flow with a Pro/VIP key on Windows, Linux tar.gz and
    AppImage: the badge appears, the download completes, the restart prompt is
    shown, and `config.json` plus the license store survive.
-7. Verify on Windows and Linux that a legacy `config.json` next to the program is
+8. Verify on Windows and Linux that a legacy `config.json` next to the program is
    migrated to the per-user config directory (`%APPDATA%\rabbitRDP` or
    `~/.config/rabbitRDP`) and that machines and passwords survive.
